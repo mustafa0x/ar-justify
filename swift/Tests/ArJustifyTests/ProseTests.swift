@@ -28,6 +28,19 @@ final class ProseTests: XCTestCase {
         XCTAssertEqual(advance(makeLine(expanded[2], in: text, font: font)), 45, accuracy: 0.001)
     }
 
+    func testEqualGapExpansionReachesMarginAroundTab() throws {
+        let text = "لا لا\tلا لا"
+        let paragraph = justifyArabic(text: text, width: 90, font: font,
+                                      options: ProseOptions(justifyLastLine: true))[0]
+        XCTAssertFalse(paragraph.useNativeLayout)
+        XCTAssertEqual(paragraph.lines.count, 1)
+        let line = try XCTUnwrap(paragraph.lines.first)
+        XCTAssertEqual(line.displayText(in: text).text, text)
+        XCTAssertEqual(line.gaps.map(\.range), [2..<3, 8..<9])
+        XCTAssertEqual(Set(line.gaps.map(\.extraAdvance)).count, 1)
+        XCTAssertEqual(advance(makeLine(line, in: text, font: font)), 90, accuracy: 0.001)
+    }
+
     func testWhitespaceAndGapCoordinatesWithInsertions() throws {
         let options = ProseOptions(justifyLastLine: true)
         let text = "  لا  لا\u{00a0}لا\u{feff}لا  "

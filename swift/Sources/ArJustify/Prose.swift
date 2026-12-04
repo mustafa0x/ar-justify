@@ -182,11 +182,20 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
             if expand && plan.residualWidth > 0 {
                 let gaps = wordGaps.matches(in: paragraph, range: NSRange(location: cursor, length: range.count))
                 if !gaps.isEmpty {
+                    func measureSpacing(_ extra: Double) -> (LinePlan, Double) {
+                        let spaced = LinePlan(sourceRange: range, insertions: plan.insertions, residualWidth: 0, gaps: gaps.map {
+                            WordGap(range: $0.range.location..<NSMaxRange($0.range), extraAdvance: extra)
+                        })
+                        return (spaced, advance(makeLine(spaced, in: paragraph, font: font, direction: direction)))
+                    }
                     let extra = plan.residualWidth / Double(gaps.count)
-                    let spaced = LinePlan(sourceRange: range, insertions: plan.insertions, residualWidth: 0, gaps: gaps.map {
-                        WordGap(range: $0.range.location..<NSMaxRange($0.range), extraAdvance: extra)
-                    })
-                    let measured = advance(makeLine(spaced, in: paragraph, font: font, direction: direction))
+                    var (spaced, measured) = measureSpacing(extra)
+                    let shortfall = width - measured
+                    let gain = plan.residualWidth - shortfall
+                    // A tab stop can absorb part of the requested advance.
+                    if shortfall >= 0.001 && gain > 0.001 {
+                        (spaced, measured) = measureSpacing(extra + shortfall * (extra / gain))
+                    }
                     if abs(measured - width) < 0.001 {
                         plan = LinePlan(sourceRange: range, insertions: plan.insertions,
                                         residualWidth: max(0, width - measured), gaps: spaced.gaps)
