@@ -36,7 +36,7 @@ function emit(kotlin) {
   const ranges = joiningRanges.map(range => `    ${range.join(', ')},`).join('\n')
   const styles = rules.map(style => `    ${list}\n${style.map(([min, max, floor, edges, tokens, weights]) =>
     `        Rule(${min}, ${max}, ${floor}, ${edges}, ${rows(tokens)}, ${row(weights)}),`).join('\n')}\n    ${close},`).join('\n')
-  return header + (kotlin ? 'package org.nuqayah.arjustify\n\n' : '\n') +
+  return header + (kotlin ? 'package com.nuqayah.arjustify\n\n' : '\n') +
     (kotlin ? 'internal val joiningRanges = intArrayOf(' : 'let joiningRanges: [Int] = [') +
     `\n${ranges}\n${close}\n\n` +
     (kotlin ? 'internal val builtins = arrayOf(' : 'let builtins: [[Rule]] = [') +
@@ -45,7 +45,7 @@ function emit(kotlin) {
 
 for (const [path, kotlin] of [
   ['swift/Sources/ArJustify/NativeData.swift', false],
-  ['kotlin/src/main/kotlin/org/nuqayah/arjustify/NativeData.kt', true],
+  ['kotlin/src/main/kotlin/com/nuqayah/arjustify/NativeData.kt', true],
 ]) {
   const url = new URL(`../${path}`, import.meta.url)
   const data = emit(kotlin)

@@ -1,4 +1,4 @@
-package org.nuqayah.arjustify
+package com.nuqayah.arjustify
 
 import com.google.gson.Gson
 import org.junit.Assert.assertEquals

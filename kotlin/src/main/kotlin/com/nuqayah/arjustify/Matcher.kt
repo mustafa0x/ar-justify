@@ -1,4 +1,4 @@
-package org.nuqayah.arjustify
+package com.nuqayah.arjustify
 
 import android.icu.text.BreakIterator
 import java.util.Locale

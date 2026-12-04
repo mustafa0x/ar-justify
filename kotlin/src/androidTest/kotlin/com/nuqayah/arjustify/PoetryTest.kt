@@ -1,4 +1,4 @@
-package org.nuqayah.arjustify
+package com.nuqayah.arjustify
 
 import android.graphics.Paint
 import android.text.TextPaint

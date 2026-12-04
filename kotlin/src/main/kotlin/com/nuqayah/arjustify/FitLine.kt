@@ -1,4 +1,4 @@
-package org.nuqayah.arjustify
+package com.nuqayah.arjustify
 
 class LineMeasurer(
     val lineAdvance: (String) -> Double?,

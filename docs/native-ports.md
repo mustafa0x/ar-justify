@@ -1,6 +1,6 @@
 # Using the native ports
 
-Add `swift/` as a local Swift package and import `ArJustify`, or use `kotlin/` as an Android library (API 24+, package `org.nuqayah.arjustify`). The library targets have no UI framework or Node dependency. The repository [LICENSE](../LICENSE) covers the ports, Raqim rules, and Unicode tables.
+Add `swift/` as a local Swift package and import `ArJustify`, or use `kotlin/` as an Android library (API 24+, package `com.nuqayah.arjustify`). The library targets have no UI framework or Node dependency. The repository [LICENSE](../LICENSE) covers the ports, Raqim rules, and Unicode tables.
 
 - **Prose:** Call `justifyArabic` with the source, available width (points in Swift, pixels in Kotlin), and the drawing font or paint. `ProseOptions` defaults to RTL, the simple style, and natural final lines. Each paragraph range excludes its original separator; empty ranges preserve blank rows.
 - **Already-broken lines:** Call `fitLine` with a font or paint, or provide a `LineMeasurer` with separate line and word advances. Line advances must include your actual gaps. Return nil/null for unavailable measurements. This API doesn't break lines or widen gaps; pass whole-word boundaries yourself.

@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "org.nuqayah.arjustify"
+    namespace = "com.nuqayah.arjustify"
     compileSdk = 36
 
     defaultConfig {
