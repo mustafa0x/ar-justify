@@ -62,13 +62,29 @@ internal fun ListIterator<Candidate>.takeForLine(range: SourceRange): List<Candi
 
 private val wordGaps = Regex("""(?<=$nonWhitespace) +(?=$nonWhitespace)""")
 
-internal fun LinePlan.withExpandedGaps(source: String): LinePlan? {
+internal fun LinePlan.withExpandedGaps(source: String, target: Double, measure: (LinePlan) -> Double?): LinePlan? {
     if (residualWidth <= 0) return null
     val (start, end) = sourceRange
-    val gaps = wordGaps.findAll(source.substring(start, end)).toList()
+    val gaps = wordGaps.findAll(source.substring(start, end))
+        .map { SourceRange(start + it.range.first, start + it.range.last + 1) }.toList()
     if (gaps.isEmpty()) return null
-    val extra = residualWidth / gaps.size
-    return copy(gaps = gaps.map { WordGap(SourceRange(start + it.range.first, start + it.range.last + 1), extra) })
+
+    var low = 0.0
+    // A single gap after a tab may need to absorb the entire shortfall.
+    var high = residualWidth
+    var extra = residualWidth / gaps.size
+    repeat(18) { trial ->
+        val spaced = copy(gaps = gaps.map { WordGap(it, extra) })
+        val measured = measure(spaced)
+        if (measured != null && target - measured in 0.0..1.0) {
+            return spaced.copy(residualWidth = target - measured)
+        }
+        val tooNarrow = measured != null && measured < target
+        if (tooNarrow) low = extra else high = extra
+        if (low >= high) return null
+        extra = if (trial == 0 && tooNarrow) high else (low + high) / 2
+    }
+    return null
 }
 
 internal fun allocate(

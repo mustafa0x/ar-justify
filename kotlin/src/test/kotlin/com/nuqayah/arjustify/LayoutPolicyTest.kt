@@ -13,13 +13,39 @@ class LayoutPolicyTest {
     @Test fun expandsOnlyInteriorSpaceRunsAndTranslatesThemAfterInsertion() {
         val text = "x  بب  لا\u00A0لا\uFEFFلا\tلا لا  x"
         val plan = LinePlan(SourceRange(1, 23), listOf(Insertion(4, 2)), 6.0, emptyList())
-        val spaced = plan.withExpandedGaps(text)!!
+        val spaced = plan.withExpandedGaps(text, 30.0) { 24.0 + it.gaps.sumOf(WordGap::extraAdvance) }!!
         assertEquals(listOf(WordGap(SourceRange(5, 7), 3.0), WordGap(SourceRange(18, 19), 3.0)), spaced.gaps)
         assertEquals(
             DisplayText("  بــب  لا\u00A0لا\uFEFFلا\tلا لا  ",
                 listOf(WordGap(SourceRange(6, 8), 3.0), WordGap(SourceRange(19, 20), 3.0))),
             spaced.displayText(text)
         )
+    }
+
+    @Test fun gapSearchFindsUsableSpacingBetweenTabJumps() {
+        val text = "a a\ta a"
+        val plan = LinePlan(SourceRange(0, text.length), emptyList(), 24.0, emptyList())
+        val spaced = plan.withExpandedGaps(text, 100.0) {
+            val extra = it.gaps.first().extraAdvance
+            76.0 + extra + if (extra >= 16) 5.0 else 0.0
+        }!!
+        assertEquals(2, spaced.gaps.size)
+        assertEquals(1, spaced.gaps.map { it.extraAdvance }.distinct().size)
+        assertTrue(spaced.gaps.first().extraAdvance in 18.0..19.0)
+        assertTrue(spaced.residualWidth in 0.0..1.0)
+    }
+
+    @Test fun gapSearchRejectsAnUnreachableMarginInBoundedAttempts() {
+        val text = "a a\ta a"
+        val plan = LinePlan(SourceRange(0, text.length), emptyList(), 24.0, emptyList())
+        var measurements = 0
+        val result = plan.withExpandedGaps(text, 100.0) {
+            measurements++
+            val extra = it.gaps.first().extraAdvance
+            76.0 + extra + if (extra >= 16) 20.0 else 0.0
+        }
+        assertNull(result)
+        assertTrue(measurements in 2..18)
     }
 
     @Test fun pairedColumnUsesFractionalThresholdAndRejectsMissingOrEmptyHalves() {

@@ -164,14 +164,11 @@ internal fun layoutParagraphs(
             val range = SourceRange(start, visibleEnd)
             val expand = options != null && (end < paragraph.length || options.justifyLastLine)
             val points = if (expand) remaining.takeForLine(range) else emptyList()
-            var plan = fitSlice(paragraph, range, width, points, measurer, cache, natural = measured)
+            val fitted = fitSlice(paragraph, range, width, points, measurer, cache, natural = measured)
                 ?: return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
-            if (expand) plan.withExpandedGaps(paragraph)?.let { spaced ->
-                val advance = makeLineLayout(spaced, paragraph, paint, direction)?.getLineWidth(0)?.toDouble()
-                if (advance != null && width - advance in 0.0..1.0) {
-                    plan = spaced.copy(residualWidth = width - advance)
-                }
-            }
+            val plan = if (expand) fitted.withExpandedGaps(paragraph, width) {
+                makeLineLayout(it, paragraph, paint, direction)?.getLineWidth(0)?.toDouble()
+            } ?: fitted else fitted
             if (visibleEnd > start && !preservesOrder(original, plan.displayText(paragraph), plan, end, direction)) {
                 return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
             }

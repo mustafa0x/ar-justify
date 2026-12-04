@@ -42,6 +42,21 @@ class ProseTest {
         assertTrue(target - drawAdvance(expanded[2], text) in 0.0..1.0)
     }
 
+    @Test fun equalGapSpacingSearchReachesMarginAroundTab() {
+        val roboto = TextPaint(paint).apply { typeface = Typeface.createFromFile("/system/fonts/Roboto-Regular.ttf") }
+        val text = "a a\ta a"
+        val target = 111.0
+        val options = ProseOptions(justifyLastLine = true, direction = BaseDirection.LTR)
+        val paragraph = justifyArabic(text, target, roboto, options).single()
+        assertFalse(paragraph.useNativeLayout)
+        val line = paragraph.lines.single()
+        assertEquals(text, line.displayText(text).text)
+        assertEquals(listOf(SourceRange(1, 2), SourceRange(5, 6)), line.gaps.map { it.range })
+        assertEquals(1, line.gaps.map { it.extraAdvance }.distinct().size)
+        val actual = makeLineLayout(line, text, roboto, options.direction)!!.getLineWidth(0).toDouble()
+        assertTrue("draws at $actual px", target - actual in 0.0..1.0)
+    }
+
     @Test fun whitespaceAndGapCoordinatesWithInsertions() {
         val options = ProseOptions(justifyLastLine = true)
         val text = "  لا  لا\u00a0لا\ufeffلا  "

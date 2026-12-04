@@ -53,6 +53,34 @@ func advance(_ line: CTLine) -> Double {
     CTLineGetTypographicBounds(line, nil, nil, nil)
 }
 
+private func expandedGaps(_ plan: LinePlan, in text: String, width: Double,
+                          measure: (LinePlan) -> Double) -> LinePlan? {
+    guard plan.residualWidth > 0 else { return nil }
+    let range = plan.sourceRange
+    let gaps = wordGaps.matches(in: text, range: NSRange(location: range.lowerBound, length: range.count))
+        .map { $0.range.location..<NSMaxRange($0.range) }
+    if gaps.isEmpty { return nil }
+
+    var low = 0.0
+    // A single gap after a tab may need to absorb the entire shortfall.
+    var high = plan.residualWidth
+    var extra = plan.residualWidth / Double(gaps.count)
+    for trial in 0..<18 {
+        let spaced = LinePlan(sourceRange: range, insertions: plan.insertions, residualWidth: 0,
+                              gaps: gaps.map { WordGap(range: $0, extraAdvance: extra) })
+        let measured = measure(spaced)
+        if abs(measured - width) < 0.001 {
+            return LinePlan(sourceRange: range, insertions: plan.insertions,
+                            residualWidth: max(0, width - measured), gaps: spaced.gaps)
+        }
+        let tooNarrow = measured < width
+        if tooNarrow { low = extra } else { high = extra }
+        if low >= high { break }
+        extra = trial == 0 && tooNarrow ? high : (low + high) / 2
+    }
+    return nil
+}
+
 func lineMeasurer(font: CTFont, direction: BaseDirection) -> LineMeasurer {
     func line(_ text: String) -> CTLine {
         CTLineCreateWithAttributedString(attributed(DisplayText(text: text, gaps: []), font: font, direction: direction))
@@ -192,28 +220,10 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
             let points = expand ? candidatesForLine(&remaining, range) : []
             var plan = fitSlice(paragraph, range: range, width: width, candidates: points,
                                 measurer: measurer, cache: &cache, verify: measurer.wordAdvance)
-            if expand && plan.residualWidth > 0 {
-                let gaps = wordGaps.matches(in: paragraph, range: NSRange(location: cursor, length: range.count))
-                if !gaps.isEmpty {
-                    func measureSpacing(_ extra: Double) -> (LinePlan, Double) {
-                        let spaced = LinePlan(sourceRange: range, insertions: plan.insertions, residualWidth: 0, gaps: gaps.map {
-                            WordGap(range: $0.range.location..<NSMaxRange($0.range), extraAdvance: extra)
-                        })
-                        return (spaced, advance(makeLine(spaced, in: paragraph, font: font, direction: direction)))
-                    }
-                    let extra = plan.residualWidth / Double(gaps.count)
-                    var (spaced, measured) = measureSpacing(extra)
-                    let shortfall = width - measured
-                    let gain = plan.residualWidth - shortfall
-                    // A tab stop can absorb part of the requested advance.
-                    if shortfall >= 0.001 && gain > 0.001 {
-                        (spaced, measured) = measureSpacing(extra + shortfall * (extra / gain))
-                    }
-                    if abs(measured - width) < 0.001 {
-                        plan = LinePlan(sourceRange: range, insertions: plan.insertions,
-                                        residualWidth: max(0, width - measured), gaps: spaced.gaps)
-                    }
-                }
+            if expand, let spaced = expandedGaps(plan, in: paragraph, width: width, measure: {
+                advance(makeLine($0, in: paragraph, font: font, direction: direction))
+            }) {
+                plan = spaced
             }
             if !range.isEmpty {
                 let original = contextualLine(cursor..<next)
