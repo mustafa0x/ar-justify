@@ -66,6 +66,14 @@ class PoetryTest {
         }
     }
 
+    @Test fun emptyPoemHasNoColumnsOrVerses() {
+        val result = layoutArabicPoem(emptyList(), 500.0, paint)
+        assertEquals(PoemMode.STACKED, result.mode)
+        assertNull(result.columnWidthPx)
+        assertNull(result.gutterWidthPx)
+        assertTrue(result.verses.isEmpty())
+    }
+
     @Test fun hardBreakInEitherHalfStacksTheWholePoem() {
         val verses = listOf(Verse("لا", "لا"), Verse("لا", "لا\r\nلا"))
         val result = layoutArabicPoem(verses, 500.0, paint)

@@ -38,7 +38,7 @@ class ParityTest {
         }
     }
 
-    @Test fun sharedFittingMeasuresActualGapsAndRollsBackOnlyTheOverflowingLine() {
+    @Test fun sharedFittingMeasuresActualGapsAndRejectsCombinedOverflow() {
         val row = fixtures.fitting
         val measured = mutableListOf<String>()
         val wordMeasurements = mutableMapOf<String, Int>()

@@ -23,15 +23,19 @@ class ProseTest {
     }
 
     @Test fun gapOnlyLinesReachMarginAndDefaultLastLineStaysNatural() {
-        val text = "لا  لا لا لا لا"
+        val text = "لا  لا لا لا لا لا"
         val target = width("لا  لا") + 4.75
         val lines = justifyArabic(text, target, paint).single().lines
-        assertEquals(listOf(SourceRange(0, 6), SourceRange(7, 12), SourceRange(13, 15)), lines.map { it.sourceRange })
+        assertEquals(listOf(SourceRange(0, 6), SourceRange(7, 12), SourceRange(13, 18)), lines.map { it.sourceRange })
         assertTrue(lines.all { it.insertions.isEmpty() })
         assertEquals(listOf(SourceRange(2, 4)), lines[0].gaps.map { it.range })
         assertTrue(target - drawAdvance(lines[0], text) in 0.0..1.0)
         assertTrue(target - drawAdvance(lines[1], text) in 0.0..1.0)
         assertTrue(lines[2].gaps.isEmpty())
+        val expanded = justifyArabic(text, target, paint, ProseOptions(justifyLastLine = true)).single().lines
+        assertEquals(lines.map { it.sourceRange }, expanded.map { it.sourceRange })
+        assertEquals(listOf(SourceRange(15, 16)), expanded[2].gaps.map { it.range })
+        assertTrue(target - drawAdvance(expanded[2], text) in 0.0..1.0)
     }
 
     @Test fun whitespaceAndGapCoordinatesWithInsertions() {
@@ -95,6 +99,28 @@ class ProseTest {
         assertEquals(text.length, layout.getLineEnd(0))
         assertEquals(1, layout.getParagraphDirection(0))
         assertTrue(layout.getPrimaryHorizontal(1) < layout.getPrimaryHorizontal(text.lastIndex))
+    }
+
+    @Test fun tabStopOverflowRollsBackOnlyTheAffectedLine() {
+        val tabPaint = TextPaint(paint).apply { textSize = 24f }
+        val measure = lineMeasurer(tabPaint, BaseDirection.RTL)
+        val word = "بسم"
+        val suffix = "\tلا"
+        val first = word + suffix
+        val target = measure.lineAdvance("بسـم" + suffix)!! - 0.25
+        val wordBudget = measure.lineAdvance(word)!! + target - measure.lineAdvance(first)!!
+        val proposed = fitLine(word, wordBudget, tabPaint).displayText(word).text
+        assertNotEquals(word, proposed)
+        assertEquals(0.25, measure.lineAdvance(proposed + suffix)!! - target, 0.001)
+
+        val text = "$first $word"
+        val paragraph = justifyArabic(text, target, tabPaint, ProseOptions(justifyLastLine = true)).single()
+        assertFalse(paragraph.useNativeLayout)
+        assertEquals(listOf(SourceRange(0, 6), SourceRange(7, 10)), paragraph.lines.map { it.sourceRange })
+        assertEquals(first, paragraph.lines.first().displayText(text).text)
+        val neighbor = paragraph.lines.last()
+        assertTrue(neighbor.insertions.isNotEmpty())
+        assertTrue(makeLineLayout(neighbor, text, tabPaint)!!.getLineWidth(0) <= target)
     }
 
     @Test fun kashidaLineStaysWithinBudgetAndDraws() {

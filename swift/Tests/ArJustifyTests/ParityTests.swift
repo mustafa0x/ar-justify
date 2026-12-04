@@ -66,7 +66,7 @@ final class ParityTests: XCTestCase {
         }
     }
 
-    func testSharedFittingMeasuresActualGapsAndRollsBackOnlyTheOverflowingLine() throws {
+    func testSharedFittingMeasuresActualGapsAndRejectsCombinedOverflow() throws {
         let row = try Fixtures.load().fitting
         var measured: [String] = []
         var wordMeasurements: [String: Int] = [:]

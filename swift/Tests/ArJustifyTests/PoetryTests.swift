@@ -57,6 +57,14 @@ final class PoetryTests: XCTestCase {
         }
     }
 
+    func testEmptyPoemHasNoColumnsOrVerses() {
+        let result = layoutArabicPoem(verses: [], width: 500, font: font)
+        XCTAssertEqual(result.mode, .stacked)
+        XCTAssertNil(result.columnWidth)
+        XCTAssertNil(result.gutterWidth)
+        XCTAssertTrue(result.verses.isEmpty)
+    }
+
     func testHardBreakInEitherHalfStacksTheWholePoem() {
         let verses = [Verse(sadr: "لا", ajz: "لا"), Verse(sadr: "لا", ajz: "لا\r\nلا")]
         let result = layoutArabicPoem(verses: verses, width: 500, font: font)

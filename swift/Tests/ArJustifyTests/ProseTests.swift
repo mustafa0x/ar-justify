@@ -13,14 +13,19 @@ final class ProseTests: XCTestCase {
     }
 
     func testGapOnlyLinesReachMarginAndDefaultLastLineStaysNatural() {
-        let text = "لا  لا لا لا لا"
+        let text = "لا  لا لا لا لا لا"
         let lines = justifyArabic(text: text, width: 45, font: font)[0].lines
-        XCTAssertEqual(lines.map(\.sourceRange), [0..<6, 7..<12, 13..<15])
+        XCTAssertEqual(lines.map(\.sourceRange), [0..<6, 7..<12, 13..<18])
         XCTAssertTrue(lines.allSatisfy { $0.insertions.isEmpty })
         XCTAssertEqual(lines[0].gaps.map(\.range), [2..<4])
         XCTAssertEqual(advance(makeLine(lines[0], in: text, font: font)), 45, accuracy: 0.001)
         XCTAssertEqual(advance(makeLine(lines[1], in: text, font: font)), 45, accuracy: 0.001)
         XCTAssertTrue(lines[2].gaps.isEmpty)
+        let expanded = justifyArabic(text: text, width: 45, font: font,
+                                     options: ProseOptions(justifyLastLine: true))[0].lines
+        XCTAssertEqual(expanded.map(\.sourceRange), lines.map(\.sourceRange))
+        XCTAssertEqual(expanded[2].gaps.map(\.range), [15..<16])
+        XCTAssertEqual(advance(makeLine(expanded[2], in: text, font: font)), 45, accuracy: 0.001)
     }
 
     func testWhitespaceAndGapCoordinatesWithInsertions() throws {
@@ -59,6 +64,40 @@ final class ProseTests: XCTestCase {
         let unsafe = justifyArabic(text: "قبل abc - 123 بعد", width: 28, font: font)[0]
         XCTAssertTrue(unsafe.useNativeLayout)
         XCTAssertTrue(unsafe.lines.isEmpty)
+    }
+
+    func testLTRBaseDirectionIsUsedForMixedText() throws {
+        let text = "abc قبل 12!"
+        let paragraph = justifyArabic(text: text, width: 220, font: font, options: ProseOptions(direction: .ltr))[0]
+        XCTAssertFalse(paragraph.useNativeLayout)
+        let plan = try XCTUnwrap(paragraph.lines.first)
+        XCTAssertEqual(plan.sourceRange, 0..<text.utf16.count)
+        let line = makeLine(plan, in: text, font: font, direction: .ltr)
+        XCTAssertLessThan(CTLineGetOffsetForStringIndex(line, 1, nil),
+                          CTLineGetOffsetForStringIndex(line, text.utf16.count - 1, nil))
+    }
+
+    func testTabStopOverflowRollsBackOnlyTheAffectedLine() throws {
+        let smallFont = CTFontCreateWithName("GeezaPro" as CFString, 18, nil)
+        let measure = lineMeasurer(font: smallFont, direction: .rtl)
+        let word = "بسم"
+        let suffix = "\tلا"
+        let first = word + suffix
+        let target = try XCTUnwrap(measure.lineAdvance("بسـم" + suffix)) - 0.25
+        let wordBudget = try XCTUnwrap(measure.lineAdvance(word)) + target - XCTUnwrap(measure.lineAdvance(first))
+        let proposed = fitLine(text: word, width: wordBudget, font: smallFont).displayText(in: word).text
+        XCTAssertNotEqual(proposed, word)
+        XCTAssertEqual(try XCTUnwrap(measure.lineAdvance(proposed + suffix)) - target, 0.25, accuracy: 0.001)
+
+        let text = first + " " + word
+        let paragraph = justifyArabic(text: text, width: target, font: smallFont,
+                                      options: ProseOptions(justifyLastLine: true))[0]
+        XCTAssertFalse(paragraph.useNativeLayout)
+        XCTAssertEqual(paragraph.lines.map(\.sourceRange), [0..<6, 7..<10])
+        XCTAssertEqual(paragraph.lines.first?.displayText(in: text).text, first)
+        let neighbor = try XCTUnwrap(paragraph.lines.last)
+        XCTAssertFalse(neighbor.insertions.isEmpty)
+        XCTAssertLessThanOrEqual(advance(makeLine(neighbor, in: text, font: smallFont)), target)
     }
 
     func testRejectsTatweelNextToAFallbackJoiningLetterOutsideBasicArabic() throws {
