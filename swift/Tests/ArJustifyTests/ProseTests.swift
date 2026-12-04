@@ -54,6 +54,31 @@ final class ProseTests: XCTestCase {
         XCTAssertEqual(advance(makeLine(line, in: text, font: font)), 145, accuracy: 0.001)
     }
 
+    func testGapSpacingSearchCanGrowPastResidual() throws {
+        let text = "a  b\tب"
+        let target = 84.0
+        let options = ProseOptions(justifyLastLine: true)
+        let paragraph = justifyArabic(text: text, width: target, font: font, options: options)[0]
+        XCTAssertFalse(paragraph.useNativeLayout)
+        XCTAssertEqual(paragraph.lines.count, 1)
+        let line = try XCTUnwrap(paragraph.lines.first)
+        XCTAssertEqual(line.gaps.map(\.range), [1..<3])
+        XCTAssertEqual(line.displayText(in: text).text, text)
+        XCTAssertEqual(advance(makeLine(line, in: text, font: font)), target, accuracy: 0.001)
+    }
+
+    func testGapSpacingKeepsNaturalWidthWhenSearchDoesNotFindFit() throws {
+        let text = "a a\tx a a"
+        let target = 224.668188
+        let natural = try XCTUnwrap(justifyArabic(text: text, width: target, font: font)[0].lines.first)
+        let expanded = try XCTUnwrap(justifyArabic(text: text, width: target, font: font,
+                                                   options: ProseOptions(justifyLastLine: true))[0].lines.first)
+        XCTAssertEqual(expanded.sourceRange, 0..<text.utf16.count)
+        XCTAssertTrue(expanded.gaps.isEmpty)
+        XCTAssertEqual(advance(makeLine(expanded, in: text, font: font)),
+                       advance(makeLine(natural, in: text, font: font)), accuracy: 0.001)
+    }
+
     func testWhitespaceAndGapCoordinatesWithInsertions() throws {
         let options = ProseOptions(justifyLastLine: true)
         let text = "  لا  لا\u{00a0}لا\u{feff}لا  "

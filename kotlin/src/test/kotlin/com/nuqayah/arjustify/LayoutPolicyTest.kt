@@ -35,6 +35,18 @@ class LayoutPolicyTest {
         assertTrue(spaced.residualWidth in 0.0..1.0)
     }
 
+    @Test fun gapSearchCanGrowPastResidualWhenATabAbsorbsWidth() {
+        val text = "a b\tc"
+        val plan = LinePlan(SourceRange(0, text.length), emptyList(), 12.0, emptyList())
+        val spaced = plan.withExpandedGaps(text, 100.0) {
+            88.0 + maxOf(0.0, it.gaps.single().extraAdvance - 3)
+        }
+        assertNotNull(spaced)
+        assertEquals(SourceRange(1, 2), spaced!!.gaps.single().range)
+        assertTrue(spaced.gaps.single().extraAdvance > plan.residualWidth)
+        assertTrue(spaced.residualWidth in 0.0..1.0)
+    }
+
     @Test fun gapSearchRejectsAnUnreachableMarginInBoundedAttempts() {
         val text = "a a\ta a"
         val plan = LinePlan(SourceRange(0, text.length), emptyList(), 24.0, emptyList())

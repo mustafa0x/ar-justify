@@ -72,8 +72,8 @@ internal fun LinePlan.withExpandedGaps(source: String, target: Double, measure: 
     if (gaps.isEmpty()) return null
 
     var low = 0.0
-    // A single gap after a tab may need to absorb the entire shortfall.
     var high = residualWidth
+    val cap = 2 * residualWidth
     var extra = residualWidth / gaps.size
     repeat(18) { trial ->
         val spaced = copy(gaps = gaps.map { WordGap(it, extra) })
@@ -83,8 +83,14 @@ internal fun LinePlan.withExpandedGaps(source: String, target: Double, measure: 
         }
         val tooNarrow = measured != null && measured < target
         if (tooNarrow) low = extra else high = extra
-        if (low >= high) return null
-        extra = if (trial == 0 && tooNarrow) high else (low + high) / 2
+        if (low >= high) {
+            // A tab can absorb even the full nominal shortfall.
+            if (!tooNarrow || high >= cap) return null
+            high = cap
+            extra = high
+        } else {
+            extra = if (trial == 0 && tooNarrow) high else (low + high) / 2
+        }
     }
     return null
 }

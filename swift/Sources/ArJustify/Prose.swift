@@ -62,8 +62,8 @@ private func expandedGaps(_ plan: LinePlan, in text: String, width: Double,
     if gaps.isEmpty { return nil }
 
     var low = 0.0
-    // A single gap after a tab may need to absorb the entire shortfall.
     var high = plan.residualWidth
+    let cap = 2 * plan.residualWidth
     var extra = plan.residualWidth / Double(gaps.count)
     for trial in 0..<18 {
         let spaced = LinePlan(sourceRange: range, insertions: plan.insertions, residualWidth: 0,
@@ -75,8 +75,14 @@ private func expandedGaps(_ plan: LinePlan, in text: String, width: Double,
         }
         let tooNarrow = measured < width
         if tooNarrow { low = extra } else { high = extra }
-        if low >= high { break }
-        extra = trial == 0 && tooNarrow ? high : (low + high) / 2
+        if low >= high {
+            // A tab can absorb even the full nominal shortfall.
+            if !tooNarrow || high >= cap { break }
+            high = cap
+            extra = high
+        } else {
+            extra = trial == 0 && tooNarrow ? high : (low + high) / 2
+        }
     }
     return nil
 }
