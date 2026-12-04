@@ -65,6 +65,17 @@ final class PoetryTests: XCTestCase {
         XCTAssertTrue(result.verses.isEmpty)
     }
 
+    func testNELVerticalTabAndFormFeedAreHardBreaks() {
+        for separator in ["\u{0085}", "\u{000B}", "\u{000C}"] {
+            let sadr = "لا\(separator)\(separator)لا"
+            let result = layoutArabicPoem(verses: [Verse(sadr: sadr, ajz: "لا")], width: 250, font: font)
+            XCTAssertEqual(result.mode, .stacked, "\(separator.debugDescription)")
+            let paragraphs = result.verses[0].sadr.paragraphs
+            XCTAssertEqual(paragraphs.map(\.sourceRange), [0..<2, 3..<3, 4..<6])
+            XCTAssertEqual(paragraphs.flatMap(\.lines).map { $0.displayText(in: sadr).text }, ["لا", "", "لا"])
+        }
+    }
+
     func testHardBreakInEitherHalfStacksTheWholePoem() {
         let verses = [Verse(sadr: "لا", ajz: "لا"), Verse(sadr: "لا", ajz: "لا\r\nلا")]
         let result = layoutArabicPoem(verses: verses, width: 500, font: font)

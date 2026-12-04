@@ -21,7 +21,7 @@ public struct ParagraphPlan {
     public let useNativeLayout: Bool
 }
 
-let hardBreaks = try! NSRegularExpression(pattern: #"\r\n|[\r\n\u2028\u2029]"#)
+let hardBreaks = try! NSRegularExpression(pattern: #"\r\n|[\r\n\u000B\u000C\u0085\u2028\u2029]"#)
 private let wordGaps = try! NSRegularExpression(
     pattern: "(?<=\(nonWhitespace)) +(?=\(nonWhitespace))"
 )

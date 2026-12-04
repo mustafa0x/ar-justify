@@ -74,6 +74,17 @@ class PoetryTest {
         assertTrue(result.verses.isEmpty())
     }
 
+    @Test fun nelVerticalTabAndFormFeedAreHardBreaks() {
+        val halves = listOf('\u0085', '\u000B', '\u000C').map { "لا$it${it}لا" }
+        val results = halves.map { layoutArabicPoem(listOf(Verse(it, "لا")), 250.0, paint) }
+        assertEquals(List(halves.size) { PoemMode.STACKED }, results.map { it.mode })
+        for ((sadr, result) in halves.zip(results)) {
+            val paragraphs = result.verses.single().sadr.paragraphs
+            assertEquals(listOf(SourceRange(0, 2), SourceRange(3, 3), SourceRange(4, 6)), paragraphs.map { it.sourceRange })
+            assertEquals(listOf("لا", "", "لا"), paragraphs.flatMap { it.lines }.map { it.displayText(sadr).text })
+        }
+    }
+
     @Test fun hardBreakInEitherHalfStacksTheWholePoem() {
         val verses = listOf(Verse("لا", "لا"), Verse("لا", "لا\r\nلا"))
         val result = layoutArabicPoem(verses, 500.0, paint)

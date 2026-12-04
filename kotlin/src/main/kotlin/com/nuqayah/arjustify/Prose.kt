@@ -24,7 +24,7 @@ data class ProseOptions(
 
 data class ParagraphPlan(val sourceRange: SourceRange, val lines: List<LinePlan>, val useNativeLayout: Boolean)
 
-internal val hardBreaks = Regex("""\r\n|[\r\n\u2028\u2029]""")
+internal val hardBreaks = Regex("""\r\n|[\r\n\u000B\u000C\u0085\u2028\u2029]""")
 private fun layout(text: CharSequence, paint: TextPaint, width: Int, direction: BaseDirection): StaticLayout =
     StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
         .setTextDirection(if (direction == BaseDirection.RTL) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
