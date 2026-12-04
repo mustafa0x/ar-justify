@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.text.TextPaint
 import org.junit.Assert.*
 import org.junit.Test
@@ -65,6 +66,25 @@ class ProseTest {
         assertEquals(text, disabled.displayText(text).text)
         assertEquals(listOf(SourceRange(3, 5)), disabled.gaps.map { it.range })
         assertTrue(target - drawAdvance(disabled, text) in 0.0..1.0)
+    }
+
+    @Test fun overwideIsolatedArabicSliceRebreaksAtLastFittingGrapheme() {
+        val naskh = TextPaint(paint).apply {
+            typeface = Typeface.createFromFile("/system/fonts/NotoNaskhArabicUI-Regular.ttf")
+        }
+        val text = "بببببببببب"
+        val target = 60.0
+        val paragraph = justifyArabic(text, target, naskh, ProseOptions(justifyLastLine = true)).single()
+        assertFalse(paragraph.useNativeLayout)
+        assertEquals(text, paragraph.lines.joinToString("") { it.displayText(text).text })
+        for (line in paragraph.lines) {
+            val actual = makeLineLayout(line, text, naskh)!!.getLineWidth(0).toDouble()
+            assertTrue("${line.sourceRange} draws at $actual px", actual <= target)
+            assertTrue(line.insertions.isEmpty())
+        }
+        val firstEnd = paragraph.lines.first().sourceRange.end
+        val longer = lineMeasurer(naskh, BaseDirection.RTL).lineAdvance(text.substring(0, firstEnd + 1))!!
+        assertTrue(longer > target)
     }
 
     @Test fun splitTokenIsNeverElongatedAndSubClusterWidthStillAdvances() {

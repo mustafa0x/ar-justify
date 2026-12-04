@@ -3,6 +3,7 @@ package com.nuqayah.arjustify
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.icu.text.Bidi
+import android.icu.text.BreakIterator
 import android.text.Layout
 import android.text.SpannableString
 import android.text.Spanned
@@ -10,6 +11,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.style.ReplacementSpan
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -129,18 +131,32 @@ internal fun layoutParagraphs(
         val original = bidi(paragraph, direction)
         val remaining = (if (options?.enableKashidas == true) candidates(paragraph, options.style) else emptyList()).listIterator()
         val lines = mutableListOf<LinePlan>()
-        for (i in 0 until natural.lineCount) {
-            val start = natural.getLineStart(i)
-            val end = natural.getLineEnd(i)
-            val nonfinal = i < natural.lineCount - 1
-            var visibleEnd = end
-            if (nonfinal) {
-                while (visibleEnd > start && paragraph[visibleEnd - 1] in " \t") visibleEnd--
+        val graphemes = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(paragraph) }
+        var start = 0
+        fun displayEnd(end: Int): Int {
+            var visible = end
+            if (end < paragraph.length) {
+                while (visible > start && paragraph[visible - 1] in " \t") visible--
+            }
+            return visible
+        }
+
+        do {
+            var end = natural.getLineEnd(natural.getLineForOffset(start))
+            var visibleEnd = displayEnd(end)
+            var measured = measurer.lineAdvance(paragraph.substring(start, visibleEnd))
+            // Minikin breaks with paragraph context, but the drawing layout shapes the slice alone.
+            while (measured != null && measured > width) {
+                val previous = graphemes.preceding(visibleEnd)
+                if (previous <= start) break
+                end = previous
+                visibleEnd = displayEnd(end)
+                measured = measurer.lineAdvance(paragraph.substring(start, visibleEnd))
             }
             val range = SourceRange(start, visibleEnd)
-            val expand = options != null && (nonfinal || options.justifyLastLine)
+            val expand = options != null && (end < paragraph.length || options.justifyLastLine)
             val points = if (expand) remaining.takeForLine(range) else emptyList()
-            var plan = fitSlice(paragraph, range, width, points, measurer, cache)
+            var plan = fitSlice(paragraph, range, width, points, measurer, cache, natural = measured)
                 ?: return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
             if (expand) plan.withExpandedGaps(paragraph)?.let { spaced ->
                 val advance = makeLineLayout(spaced, paragraph, paint, direction)?.getLineWidth(0)?.toDouble()
@@ -156,7 +172,8 @@ internal fun layoutParagraphs(
                 insertions = plan.insertions.map { it.copy(offset = origin + it.offset) },
                 gaps = plan.gaps.map { (r, extra) -> WordGap(SourceRange(origin + r.start, origin + r.end), extra) }
             )
-        }
+            start = end
+        } while (start < paragraph.length)
         ParagraphPlan(paragraphRange, lines, useNativeLayout = false)
     }
 }

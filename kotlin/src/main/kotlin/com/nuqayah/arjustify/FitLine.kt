@@ -94,10 +94,10 @@ internal fun allocate(
 
 internal fun fitSlice(
     text: String, range: SourceRange, width: Double, candidates: List<Candidate>,
-    measurer: LineMeasurer, cache: MutableMap<String, Double?>
+    measurer: LineMeasurer, cache: MutableMap<String, Double?>,
+    natural: Double? = measurer.lineAdvance(text.substring(range.start, range.end))
 ): LinePlan? {
-    val slice = text.substring(range.start, range.end)
-    val natural = measurer.lineAdvance(slice)?.takeIf { it.isFinite() } ?: return null
+    if (natural == null || !natural.isFinite()) return null
     val unchanged = LinePlan(range, emptyList(), maxOf(0.0, width - natural), emptyList())
     if (natural >= width) return unchanged
 
