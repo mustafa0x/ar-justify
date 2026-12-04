@@ -29,8 +29,10 @@ data class ProseOptions(
 data class ParagraphPlan(val sourceRange: SourceRange, val lines: List<LinePlan>, val useNativeLayout: Boolean)
 
 internal val hardBreaks = Regex("""\r\n|[\r\n\u000B\u000C\u0085\u2028\u2029]""")
-private fun layout(text: CharSequence, paint: TextPaint, width: Int, direction: BaseDirection): StaticLayout =
-    StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+private fun layout(
+    text: CharSequence, paint: TextPaint, width: Int, direction: BaseDirection, start: Int = 0
+): StaticLayout =
+    StaticLayout.Builder.obtain(text, start, text.length, paint, width)
         .setTextDirection(if (direction == BaseDirection.RTL) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
         .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
         .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
@@ -162,10 +164,11 @@ internal fun layoutParagraphs(
     val direction = options?.direction ?: BaseDirection.RTL
     val measurer = lineMeasurer(paint, direction)
     val cache = mutableMapOf<String, Double?>()
+    val breakWidth = floor(width).toInt().coerceAtLeast(0)
     return ranges.map { paragraphRange ->
         val origin = paragraphRange.start
         val paragraph = text.substring(origin, paragraphRange.end)
-        val natural = layout(paragraph, paint, floor(width).toInt().coerceAtLeast(0), direction)
+        var natural = layout(paragraph, paint, breakWidth, direction)
         val original = bidi(paragraph, direction)
         val frozen = mutableListOf<FrozenLine>()
         var snapped = false
@@ -184,7 +187,8 @@ internal fun layoutParagraphs(
         }
 
         do {
-            var end = natural.getLineEnd(natural.getLineForOffset(start))
+            val suggested = natural.getLineEnd(natural.getLineForOffset(start))
+            var end = suggested
             if (!graphemes.isBoundary(end)) {
                 snapped = true
                 val previous = graphemes.preceding(end)
@@ -202,6 +206,9 @@ internal fun layoutParagraphs(
             }
             frozen += FrozenLine(SourceRange(start, visibleEnd), end, measured)
             start = end
+            if (end != suggested && end < paragraph.length) {
+                natural = layout(paragraph, paint, breakWidth, direction, start = end)
+            }
         } while (start < paragraph.length)
 
         fun fallback(): ParagraphPlan {

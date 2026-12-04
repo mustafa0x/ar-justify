@@ -103,6 +103,17 @@ class ProseTest {
         assertTrue(longer > target)
     }
 
+    @Test fun rebreakUsesMovedCursorForNextRow() {
+        val text = "بببببب"
+        val target = 60.0
+        val paragraph = justifyArabic(text, target, naskhPaint).single()
+        assertFalse(paragraph.useNativeLayout)
+        assertEquals(listOf(SourceRange(0, 4), SourceRange(4, 6)), paragraph.lines.map { it.sourceRange })
+        for (plan in paragraph.lines) {
+            assertTrue(makeLineLayout(plan, text, naskhPaint)!!.getLineWidth(0) <= target)
+        }
+    }
+
     @Test fun softWrapKeepsMarkedSpaceTogether() {
         val text = "ب \u0651ب"
         val paragraph = justifyArabic(text, 40.0, naskhPaint).single()
