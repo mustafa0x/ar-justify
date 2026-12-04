@@ -18,7 +18,8 @@ enum class BaseDirection { RTL, LTR }
 data class ProseOptions(
     val style: Style = Style.SIMPLE,
     val justifyLastLine: Boolean = false,
-    val direction: BaseDirection = BaseDirection.RTL
+    val direction: BaseDirection = BaseDirection.RTL,
+    val enableKashidas: Boolean = true
 )
 
 data class ParagraphPlan(val sourceRange: SourceRange, val lines: List<LinePlan>, val useNativeLayout: Boolean)
@@ -120,7 +121,7 @@ internal fun layoutParagraphs(
         val paragraph = text.substring(origin, paragraphRange.end)
         val natural = layout(paragraph, paint, floor(width).toInt().coerceAtLeast(0), options.direction)
         val original = bidi(paragraph, options.direction)
-        val remaining = (if (justify) candidates(paragraph, options.style) else emptyList()).listIterator()
+        val remaining = (if (justify && options.enableKashidas) candidates(paragraph, options.style) else emptyList()).listIterator()
         val lines = mutableListOf<LinePlan>()
         for (i in 0 until natural.lineCount) {
             val start = natural.getLineStart(i)

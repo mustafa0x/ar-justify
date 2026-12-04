@@ -50,6 +50,19 @@ class ProseTest {
         assertTrue(target - drawAdvance(decorated, joined) in 0.0..1.0)
     }
 
+    @Test fun disablingKashidasKeepsWordGapExpansion() {
+        val text = "بسم  لا"
+        val target = width(text) + 25.0
+        val options = ProseOptions(justifyLastLine = true)
+        val enabled = justifyArabic(text, target, paint, options).single().lines.single()
+        val disabled = justifyArabic(text, target, paint, options.copy(enableKashidas = false)).single().lines.single()
+        assertTrue(enabled.insertions.isNotEmpty())
+        assertEquals(enabled.sourceRange, disabled.sourceRange)
+        assertEquals(text, disabled.displayText(text).text)
+        assertEquals(listOf(SourceRange(3, 5)), disabled.gaps.map { it.range })
+        assertTrue(target - drawAdvance(disabled, text) in 0.0..1.0)
+    }
+
     @Test fun splitTokenIsNeverElongatedAndSubClusterWidthStillAdvances() {
         val word = "بببببببببب"
         val lines = justifyArabic(word, width(word) * 0.55, paint, ProseOptions(justifyLastLine = true)).single().lines

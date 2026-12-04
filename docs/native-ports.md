@@ -8,7 +8,7 @@ Add `swift/` as a local Swift package and import `ArJustify`, or use `kotlin/` a
 
 Keep source text for copying, search, and accessibility. Ranges and insertion offsets are half-open UTF-16 coordinates in that source (insertions are positions). Use `makeLine(_:in:font:direction:)` and `CTLineDraw` on Apple, or `makeLineLayout` and `StaticLayout.draw` on Android. Use the same font/paint and base direction as for layout. Position the native line within the available width; the helpers don't place rows or columns. `displayText` gives decorated text and its translated gap ranges if you supply your own renderer. It isn't a replacement for the source.
 
-If a paragraph says `useNativeLayout`, render the original paragraph with native wrapping and the same direction; do not draw isolated lines. Keep native justification off unless you know it preserves the breaks. Android's glyph availability check can include fallback: visually check that the fonts you ship produce connected tatweels before using the default elongation. For already-broken lines a custom measurer can decline unusable word variants.
+If a paragraph says `useNativeLayout`, render the original paragraph with native wrapping and the same direction; do not draw isolated lines. Keep native justification off unless you know it preserves the breaks. Android's glyph availability check can include fallback. If a font produces disconnected tatweels, set `enableKashidas = false` in `ProseOptions` or `PoemOptions`; prose will still widen ordinary word gaps. For already-broken lines a custom measurer can decline unusable word variants.
 
 ## Local verification
 

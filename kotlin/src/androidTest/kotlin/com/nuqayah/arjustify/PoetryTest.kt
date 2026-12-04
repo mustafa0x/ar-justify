@@ -38,6 +38,16 @@ class PoetryTest {
         assertEquals(PoemMode.STACKED, layoutArabicPoem(verses, threshold - 0.01, paint).mode)
     }
 
+    @Test fun disablingKashidasKeepsPairedColumns() {
+        val verses = listOf(Verse("بسم", "لا"))
+        val enabled = layoutArabicPoem(verses, 300.0, paint)
+        val disabled = layoutArabicPoem(verses, 300.0, paint, PoemOptions(enableKashidas = false))
+        assertEquals(PoemMode.PAIRED, disabled.mode)
+        assertEquals(enabled.columnWidthPx, disabled.columnWidthPx)
+        assertTrue(enabled.verses.single().sadr.paragraphs.single().lines.single().insertions.isNotEmpty())
+        assertEquals("بسم", disabled.verses.single().sadr.paragraphs.single().lines.single().displayText("بسم").text)
+    }
+
     @Test fun stackedHalvesWrapNaturallyAtOppositeRtlEdges() {
         val verse = Verse("بسم الله الرحمن", "لا لا لا لا")
         val target = maxOf(natural("الرحمن"), natural("لا لا")) + 3
