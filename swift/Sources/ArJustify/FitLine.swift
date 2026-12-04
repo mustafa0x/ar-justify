@@ -77,6 +77,12 @@ func candidates(_ text: String, _ style: Style) -> [Candidate] {
     }
 }
 
+func candidatesForLine(_ remaining: inout ArraySlice<Candidate>, _ range: Range<Int>) -> [Candidate] {
+    let prefix = remaining.prefix { $0.point.offset < range.upperBound }
+    remaining = remaining.dropFirst(prefix.count)
+    return prefix.filter { $0.token.lowerBound >= range.lowerBound && $0.token.upperBound <= range.upperBound }
+}
+
 func allocate(_ points: [Point], natural: Double, target: Double,
               advance: (Point, Int) -> Double?) -> [Insertion] {
     let ordered = points.sorted {
@@ -109,10 +115,9 @@ func fitSlice(_ text: String, range: Range<Int>, width: Double, candidates: [Can
     if natural >= width { return unchanged }
 
     var words: [Int: (String, String)] = [:]
-    let points = candidates.compactMap { candidate -> Point? in
+    let points = candidates.map { candidate in
         let token = candidate.token
         let point = candidate.point
-        guard token.lowerBound >= range.lowerBound && token.upperBound <= range.upperBound else { return nil }
         words[point.offset] = (source.slice(token.lowerBound..<point.offset), source.slice(point.offset..<token.upperBound))
         return point
     }

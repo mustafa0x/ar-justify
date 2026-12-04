@@ -24,10 +24,6 @@ data class ProseOptions(
 data class ParagraphPlan(val sourceRange: SourceRange, val lines: List<LinePlan>, val useNativeLayout: Boolean)
 
 internal val hardBreaks = Regex("""\r\n|[\r\n\u2028\u2029]""")
-private val wordGaps = Regex(
-    """(?<=$nonWhitespace) +(?=$nonWhitespace)"""
-)
-
 private fun layout(text: CharSequence, paint: TextPaint, width: Int, direction: BaseDirection): StaticLayout =
     StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
         .setTextDirection(if (direction == BaseDirection.RTL) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
@@ -124,7 +120,7 @@ internal fun layoutParagraphs(
         val paragraph = text.substring(origin, paragraphRange.end)
         val natural = layout(paragraph, paint, floor(width).toInt().coerceAtLeast(0), options.direction)
         val original = bidi(paragraph, options.direction)
-        val points = if (justify) candidates(paragraph, options.style) else emptyList()
+        val remaining = (if (justify) candidates(paragraph, options.style) else emptyList()).listIterator()
         val lines = mutableListOf<LinePlan>()
         for (i in 0 until natural.lineCount) {
             val start = natural.getLineStart(i)
@@ -136,19 +132,12 @@ internal fun layoutParagraphs(
             }
             val range = SourceRange(start, visibleEnd)
             val expand = justify && (nonfinal || options.justifyLastLine)
-            var plan = fitSlice(paragraph, range, width, if (expand) points else emptyList(), measurer, cache)
-            if (expand && plan.residualWidth > 0) {
-                val slice = paragraph.substring(start, visibleEnd)
-                val gaps = wordGaps.findAll(slice).toList()
-                if (gaps.isNotEmpty()) {
-                    val extra = plan.residualWidth / gaps.size
-                    val spaced = plan.copy(gaps = gaps.map {
-                        WordGap(SourceRange(start + it.range.first, start + it.range.last + 1), extra)
-                    })
-                    val advance = makeLineLayout(spaced, paragraph, paint, options.direction)?.getLineWidth(0)?.toDouble()
-                    if (advance != null && width - advance in 0.0..1.0) {
-                        plan = spaced.copy(residualWidth = width - advance)
-                    }
+            val points = if (expand) remaining.takeForLine(range) else emptyList()
+            var plan = fitSlice(paragraph, range, width, points, measurer, cache)
+            if (expand) plan.withExpandedGaps(paragraph)?.let { spaced ->
+                val advance = makeLineLayout(spaced, paragraph, paint, options.direction)?.getLineWidth(0)?.toDouble()
+                if (advance != null && width - advance in 0.0..1.0) {
+                    plan = spaced.copy(residualWidth = width - advance)
                 }
             }
             if (visibleEnd > start && !preservesOrder(original, plan.displayText(paragraph), plan, end, options.direction)) {

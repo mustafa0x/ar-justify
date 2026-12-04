@@ -49,6 +49,28 @@ internal fun candidates(text: String, style: Style): List<Candidate> {
     }
 }
 
+internal fun ListIterator<Candidate>.takeForLine(range: SourceRange): List<Candidate> = buildList {
+    while (hasNext()) {
+        val candidate = next()
+        if (candidate.point.offset >= range.end) {
+            previous()
+            break
+        }
+        if (candidate.token.start >= range.start && candidate.token.end <= range.end) add(candidate)
+    }
+}
+
+private val wordGaps = Regex("""(?<=$nonWhitespace) +(?=$nonWhitespace)""")
+
+internal fun LinePlan.withExpandedGaps(source: String): LinePlan? {
+    if (residualWidth <= 0) return null
+    val (start, end) = sourceRange
+    val gaps = wordGaps.findAll(source.substring(start, end)).toList()
+    if (gaps.isEmpty()) return null
+    val extra = residualWidth / gaps.size
+    return copy(gaps = gaps.map { WordGap(SourceRange(start + it.range.first, start + it.range.last + 1), extra) })
+}
+
 internal fun allocate(
     points: List<Point>, natural: Double, target: Double, advance: (Point, Int) -> Double?
 ): List<Insertion> {
@@ -81,11 +103,9 @@ internal fun fitSlice(
     if (natural >= width) return unchanged
 
     val words = mutableMapOf<Int, Pair<String, String>>()
-    val points = candidates.mapNotNull { (point, token) ->
-        if (token.start < range.start || token.end > range.end) null else {
-            words[point.offset] = text.substring(token.start, point.offset) to text.substring(point.offset, token.end)
-            point
-        }
+    val points = candidates.map { (point, token) ->
+        words[point.offset] = text.substring(token.start, point.offset) to text.substring(point.offset, token.end)
+        point
     }
     val insertions = allocate(points, natural, width) { point, count ->
         val (before, after) = words.getValue(point.offset)

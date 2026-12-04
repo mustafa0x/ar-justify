@@ -144,7 +144,7 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
         let utf16 = paragraph as NSString
         let typesetter = CTTypesetterCreateWithAttributedString(
             attributed(DisplayText(text: paragraph, gaps: []), font: font, direction: options.direction))
-        let points = justify ? candidates(paragraph, options.style) : []
+        var remaining = (justify ? candidates(paragraph, options.style) : [])[...]
         var lines: [LinePlan] = []
         var cursor = 0
         repeat {
@@ -161,7 +161,8 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
             }
             let range = cursor..<end
             let expand = justify && (nonfinal || options.justifyLastLine)
-            var plan = fitSlice(paragraph, range: range, width: width, candidates: expand ? points : [],
+            let points = expand ? candidatesForLine(&remaining, range) : []
+            var plan = fitSlice(paragraph, range: range, width: width, candidates: points,
                                 measurer: measurer, cache: &cache, verify: measurer.wordAdvance)
             if expand && plan.residualWidth > 0 {
                 let gaps = wordGaps.matches(in: paragraph, range: NSRange(location: cursor, length: range.count))

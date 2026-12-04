@@ -15,18 +15,23 @@ data class PoemLayout(
     val mode: PoemMode, val columnWidthPx: Double?, val gutterWidthPx: Double?, val verses: List<VerseLayout>
 )
 
+internal fun pairedColumnWidth(naturalWidths: List<Double?>, width: Double, gutter: Double, stretch: Double): Double? {
+    if (naturalWidths.isEmpty()) return null
+    val available = (width - gutter) / 2
+    val widest = naturalWidths.maxOf { it ?: return null }
+    return if (widest <= available) minOf(widest + maxOf(0.0, stretch), available) else null
+}
+
 fun layoutArabicPoem(
     verses: List<Verse>, widthPx: Double, paint: TextPaint, options: PoemOptions = PoemOptions()
 ): PoemLayout {
     val gutter = options.gutterEm * paint.textSize
-    val availableColumn = (widthPx - gutter) / 2
     val measurer = lineMeasurer(paint, BaseDirection.RTL)
-    val naturalWidths = verses.flatMap { listOf(it.sadr, it.ajz) }.mapNotNull {
+    val naturalWidths = verses.flatMap { listOf(it.sadr, it.ajz) }.map {
         if (hardBreaks.containsMatchIn(it)) null else measurer.lineAdvance(it)
     }
-    val widest = naturalWidths.maxOrNull()
-    if (naturalWidths.size == verses.size * 2 && widest != null && widest <= availableColumn) {
-        val column = minOf(widest + maxOf(0.0, options.stretchEm) * paint.textSize, availableColumn)
+    val column = pairedColumnWidth(naturalWidths, widthPx, gutter, options.stretchEm * paint.textSize)
+    if (column != null) {
         val cache = mutableMapOf<String, Double?>()
         fun half(text: String): HalfLayout {
             val range = SourceRange(0, text.length)
