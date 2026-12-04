@@ -60,6 +60,19 @@ final class ProseTests: XCTestCase {
         XCTAssertEqual(tiny.map { $0.displayText(in: clusters).text }, ["😺", "بّ"])
     }
 
+    func testSoftWrapKeepsMarkedSpaceTogether() {
+        let text = "ب \u{0651}ب"
+        let paragraph = justifyArabic(text: text, width: 25, font: font)[0]
+        XCTAssertFalse(paragraph.useNativeLayout)
+        XCTAssertGreaterThan(paragraph.lines.count, 1)
+        let boundaries: Set<Int> = [0, 1, 3, 4]
+        for line in paragraph.lines {
+            XCTAssertTrue(boundaries.contains(line.sourceRange.lowerBound))
+            XCTAssertTrue(boundaries.contains(line.sourceRange.upperBound))
+        }
+        XCTAssertEqual(paragraph.lines.map { $0.displayText(in: text).text }.joined(), text)
+    }
+
     func testFallsBackWhenIsolationMakesAFittingArabicLineOverflow() {
         let text = "بببببببببب"
         let paragraph = justifyArabic(text: text, width: 44, font: font)[0]

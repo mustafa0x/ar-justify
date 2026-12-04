@@ -151,19 +151,29 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
             attributed(DisplayText(text: paragraph, gaps: []), font: font, direction: direction))
         var remaining = (options.map { candidates(paragraph, $0.style) } ?? [])[...]
         var lines: [LinePlan] = []
-        var cursor = 0
+        var boundaries = [0]
+        for grapheme in paragraph { boundaries.append(boundaries.last! + grapheme.utf16.count) }
+        var startBoundary = 0
         repeat {
+            let cursor = boundaries[startBoundary]
             var count = CTTypesetterSuggestLineBreak(typesetter, cursor, max(0, width))
             if count == 0 && cursor < utf16.length {
                 count = CTTypesetterSuggestClusterBreak(typesetter, cursor, max(0, width))
-                if count == 0 { count = utf16.rangeOfComposedCharacterSequence(at: cursor).length }
             }
-            let next = cursor + count
+            var nextBoundary = startBoundary
+            while nextBoundary + 1 < boundaries.count && boundaries[nextBoundary + 1] <= cursor + count {
+                nextBoundary += 1
+            }
+            if nextBoundary == startBoundary && nextBoundary + 1 < boundaries.count { nextBoundary += 1 }
+            let next = boundaries[nextBoundary]
             let nonfinal = next < utf16.length
-            var end = next
-            if nonfinal {
-                while end > cursor && [0x20, 0x09].contains(utf16.character(at: end - 1)) { end -= 1 }
+            var endBoundary = nextBoundary
+            while nonfinal && endBoundary > startBoundary {
+                let last = boundaries[endBoundary - 1]
+                guard boundaries[endBoundary] == last + 1 && [0x20, 0x09].contains(utf16.character(at: last)) else { break }
+                endBoundary -= 1
             }
+            let end = boundaries[endBoundary]
             let range = cursor..<end
             let expand = options.map { nonfinal || $0.justifyLastLine } ?? false
             let points = expand ? candidatesForLine(&remaining, range) : []
@@ -184,7 +194,7 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
                 }
             }
             if !range.isEmpty {
-                let original = CTTypesetterCreateLine(typesetter, CFRange(location: cursor, length: count))
+                let original = CTTypesetterCreateLine(typesetter, CFRange(location: cursor, length: next - cursor))
                 let isolated = makeLine(plan, in: paragraph, font: font, direction: direction)
                 let isolationOverflows = advance(isolated) > width + 0.001 &&
                     advance(end == next ? original : CTTypesetterCreateLine(
@@ -199,8 +209,8 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
                                   residualWidth: plan.residualWidth,
                                   gaps: plan.gaps.map { WordGap(range: (origin + $0.range.lowerBound)..<(origin + $0.range.upperBound),
                                                                extraAdvance: $0.extraAdvance) }))
-            cursor = next
-        } while cursor < utf16.length
+            startBoundary = nextBoundary
+        } while startBoundary < boundaries.count - 1
         return ParagraphPlan(sourceRange: paragraphRange, lines: lines, useNativeLayout: false)
     }
 }
