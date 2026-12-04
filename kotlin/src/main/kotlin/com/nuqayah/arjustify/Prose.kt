@@ -53,7 +53,11 @@ private fun unwrapped(display: DisplayText, paint: TextPaint, direction: BaseDir
     }
     val width = ceil(Layout.getDesiredWidth(text, paint).toDouble() + 20.0 * text.count { it == '\t' })
         .toInt().coerceIn(0, Int.MAX_VALUE - 1) + 1
-    return layout(text, paint, width, direction).takeIf { it.lineCount == 1 && it.getLineEnd(0) == text.length }
+    fun fullLine(provisionalWidth: Int): StaticLayout? =
+        layout(text, paint, provisionalWidth, direction).takeIf { it.lineCount == 1 && it.getLineEnd(0) == text.length }
+
+    // The estimate uses first-strong direction, not necessarily the drawing direction.
+    return fullLine(width) ?: fullLine((width.toLong() * 2).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
 }
 
 fun makeLineLayout(
@@ -135,6 +139,7 @@ internal fun layoutParagraphs(
             val expand = justify && (nonfinal || options.justifyLastLine)
             val points = if (expand) remaining.takeForLine(range) else emptyList()
             var plan = fitSlice(paragraph, range, width, points, measurer, cache)
+                ?: return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
             if (expand) plan.withExpandedGaps(paragraph)?.let { spaced ->
                 val advance = makeLineLayout(spaced, paragraph, paint, options.direction)?.getLineWidth(0)?.toDouble()
                 if (advance != null && width - advance in 0.0..1.0) {

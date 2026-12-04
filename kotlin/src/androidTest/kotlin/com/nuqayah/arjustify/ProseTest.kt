@@ -86,6 +86,17 @@ class ProseTest {
         assertTrue(unsafe.lines.isEmpty())
     }
 
+    @Test fun ltrMixedLineWithTabRemainsDrawable() {
+        val text = "abc\tقبل 12!"
+        val options = ProseOptions(direction = BaseDirection.LTR)
+        val paragraph = justifyArabic(text, 300.0, paint, options).single()
+        assertFalse(paragraph.useNativeLayout)
+        val layout = makeLineLayout(paragraph.lines.single(), text, paint, options.direction)!!
+        assertEquals(text.length, layout.getLineEnd(0))
+        assertEquals(1, layout.getParagraphDirection(0))
+        assertTrue(layout.getPrimaryHorizontal(1) < layout.getPrimaryHorizontal(text.lastIndex))
+    }
+
     @Test fun kashidaLineStaysWithinBudgetAndDraws() {
         val text = "بسم"
         val target = width(text) + 25

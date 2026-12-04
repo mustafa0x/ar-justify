@@ -95,10 +95,9 @@ internal fun allocate(
 internal fun fitSlice(
     text: String, range: SourceRange, width: Double, candidates: List<Candidate>,
     measurer: LineMeasurer, cache: MutableMap<String, Double?>
-): LinePlan {
+): LinePlan? {
     val slice = text.substring(range.start, range.end)
-    val natural = measurer.lineAdvance(slice)?.takeIf { it.isFinite() }
-        ?: return LinePlan(range, emptyList(), 0.0, emptyList())
+    val natural = measurer.lineAdvance(slice)?.takeIf { it.isFinite() } ?: return null
     val unchanged = LinePlan(range, emptyList(), maxOf(0.0, width - natural), emptyList())
     if (natural >= width) return unchanged
 
@@ -121,5 +120,8 @@ internal fun fitSlice(
     return proposed.copy(residualWidth = width - verified)
 }
 
-fun fitLine(text: String, widthPx: Double, measurer: LineMeasurer, style: Style = Style.SIMPLE): LinePlan =
-    fitSlice(text, SourceRange(0, text.length), widthPx, candidates(text, style), measurer, mutableMapOf())
+fun fitLine(text: String, widthPx: Double, measurer: LineMeasurer, style: Style = Style.SIMPLE): LinePlan {
+    val range = SourceRange(0, text.length)
+    return fitSlice(text, range, widthPx, candidates(text, style), measurer, mutableMapOf())
+        ?: LinePlan(range, emptyList(), 0.0, emptyList())
+}

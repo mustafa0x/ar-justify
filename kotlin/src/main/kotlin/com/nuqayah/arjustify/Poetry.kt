@@ -42,9 +42,9 @@ fun layoutArabicPoem(
             val range = SourceRange(0, text.length)
             val points = if (options.enableKashidas) candidates(text, options.style) else emptyList()
             val line = fitSlice(text, range, column, points, measurer, cache)
-            val fallback = line.insertions.isNotEmpty() &&
-                !preservesOrder(bidi(text, BaseDirection.RTL), line.displayText(text), line, text.length, BaseDirection.RTL)
-            return HalfLayout(RtlEdge.START, listOf(ParagraphPlan(range, if (fallback) emptyList() else listOf(line), fallback)))
+            val fallback = line == null || (line.insertions.isNotEmpty() &&
+                !preservesOrder(bidi(text, BaseDirection.RTL), line.displayText(text), line, text.length, BaseDirection.RTL))
+            return HalfLayout(RtlEdge.START, listOf(ParagraphPlan(range, if (fallback) emptyList() else listOfNotNull(line), fallback)))
         }
         return PoemLayout(PoemMode.PAIRED, column, gutter,
             verses.map { (sadr, ajz) -> VerseLayout(half(sadr), half(ajz)) })
