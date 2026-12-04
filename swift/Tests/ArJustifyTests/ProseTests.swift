@@ -114,6 +114,15 @@ final class ProseTests: XCTestCase {
                           CTLineGetOffsetForStringIndex(line, text.utf16.count - 1, nil))
     }
 
+    func testBaseDirectionChangesFallbackAtSoftWrap() {
+        let text = "قبل abc - 123 بعد"
+        let rtl = justifyArabic(text: text, width: 28, font: font, options: ProseOptions(direction: .rtl))[0]
+        let ltr = justifyArabic(text: text, width: 28, font: font, options: ProseOptions(direction: .ltr))[0]
+        XCTAssertTrue(rtl.useNativeLayout)
+        XCTAssertFalse(ltr.useNativeLayout)
+        XCTAssertGreaterThan(ltr.lines.count, 1)
+    }
+
     func testTabStopOverflowRollsBackOnlyTheAffectedLine() throws {
         let smallFont = CTFontCreateWithName("GeezaPro" as CFString, 18, nil)
         let measure = lineMeasurer(font: smallFont, direction: .rtl)
