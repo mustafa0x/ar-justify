@@ -81,6 +81,7 @@ internal fun preservesOrder(
     original: Bidi, display: DisplayText, plan: LinePlan, end: Int, direction: BaseDirection
 ): Boolean {
     val (start, visibleEnd) = plan.sourceRange
+    if (end > original.getParagraph(start).limit) return false
     val originalLine = original.setLine(start, end)
     val reference = originalLine.visualMap.filter { it in 0 until visibleEnd - start }
         .map { it * 2 + (originalLine.getLevelAt(it).toInt() and 1) }

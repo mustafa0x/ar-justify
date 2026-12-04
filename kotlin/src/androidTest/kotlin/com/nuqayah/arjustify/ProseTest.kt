@@ -90,6 +90,14 @@ class ProseTest {
         assertTrue(unsafe.lines.isEmpty())
     }
 
+    @Test fun nativeLineCrossingIcuParagraphBoundaryFallsBack() {
+        val text = "لا\u001Cلا"
+        val paragraph = justifyArabic(text, 500.0, paint).single()
+        assertEquals(SourceRange(0, text.length), paragraph.sourceRange)
+        assertTrue(paragraph.useNativeLayout)
+        assertTrue(paragraph.lines.isEmpty())
+    }
+
     @Test fun ltrMixedLineWithTabRemainsDrawable() {
         val text = "abc\tقبل 12!"
         val options = ProseOptions(direction = BaseDirection.LTR)
