@@ -1,3 +1,4 @@
+import { allocate, MAX_TATWEELS_PER_POINT } from "./allocate.js";
 import { builtinPatternSet, findKashidaPoints } from "./raqim.js";
 
 const CACHE_LIMIT = 4096;
@@ -103,7 +104,6 @@ function measureTexts(element, styles, texts) {
 
 const MARKER = "data-ar-justify-kashida";
 const TATWEEL = "ـ";
-const MAX_TATWEELS_PER_POINT = 6;
 const TATWEELS = Array.from(
   { length: MAX_TATWEELS_PER_POINT + 1 },
   (_, count) => TATWEEL.repeat(count),
@@ -428,7 +428,7 @@ export function justifyArabic(element, options) {
             continue;
           }
 
-          natural.lines[lineIndex].candidates.push({ ...candidate, count: 0 });
+          natural.lines[lineIndex].candidates.push(candidate);
           eligible.push(...candidate.variants);
         }
 
@@ -439,34 +439,12 @@ export function justifyArabic(element, options) {
           : natural.lines.slice(0, -1);
 
         for (const line of lines) {
-          let width =
+          const width =
             styles.direction === "rtl"
               ? edges.right - line.left
               : line.right - edges.left;
-          line.candidates.sort(
-            (left, right) =>
-              right.priority - left.priority || right.offset - left.offset,
-          );
-
-          // Spread elongation across connections, preferring stronger points
-          // before weaker ones within each round.
-          for (let round = 1; round <= MAX_TATWEELS_PER_POINT; round++) {
-            for (const candidate of line.candidates) {
-              if (candidate.count !== round - 1) continue;
-              const previousWidth = widths.get(candidate.variants[candidate.count]);
-              const nextWidth = widths.get(candidate.variants[round]);
-              const addedWidth = nextWidth - previousWidth;
-              if (
-                addedWidth <= 0 ||
-                width + addedWidth > widthLimit - 0.5
-              ) {
-                continue;
-              }
-
-              candidate.count = round;
-              counts.set(candidate.offset, round);
-              width += addedWidth;
-            }
+          for (const [offset, count] of allocate(line.candidates, widths, width, widthLimit)) {
+            counts.set(offset, count);
           }
         }
 

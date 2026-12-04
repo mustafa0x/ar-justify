@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../src/style.css">
+<style>
+  p { width: 230px; font: 24px Arial; }
+  .overflow [data-ar-justify-kashida]::before {
+    display: inline-block;
+    width: 460px;
+  }
+</style>
+<p dir="rtl" id="sample">بسم الله الرحمن الرحيم بسم الله الرحمن الرحيم بسم الله الرحمن الرحيم</p>
+<output>NOT RUN</output>
+<script type="module">
+  import { justifyArabic } from '../src/index.js'
+
+  const sample = document.querySelector('#sample')
+  const marker = '[data-ar-justify-kashida]'
+  const source = sample.textContent
+  const breaks = () => {
+    const range = document.createRange()
+    const rows = new Map()
+    for (let i = 0; i < source.length; i++) {
+      range.setStart(sample.firstChild, i)
+      range.setEnd(sample.firstChild, i + 1)
+      const { top } = range.getBoundingClientRect()
+      rows.set(top, i)
+    }
+    return [...rows.values()].join(',')
+  }
+
+  const expected = breaks()
+  const observer = new MutationObserver(() => {})
+  observer.observe(sample, { childList: true })
+  sample.classList.add('overflow')
+  justifyArabic(sample)
+  const inserted = observer.takeRecords().some(record =>
+    [...record.addedNodes].some(node => node.matches?.(marker)))
+  observer.disconnect()
+  const passed = inserted && !sample.querySelector(marker) &&
+    sample.textContent === source && breaks() === expected &&
+    getComputedStyle(sample).textAlign === 'justify'
+  document.querySelector('output').textContent = passed ? 'PASS' :
+    `FAIL (attempted markers: ${inserted})`
+</script>

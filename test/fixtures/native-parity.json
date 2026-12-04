@@ -1,0 +1,25 @@
+{
+  "candidates": [
+    {"style":"simple","text":"بِسْمِ اللَّهِ","points":[{"offset":4,"priority":8},{"offset":12,"priority":7}]},
+    {"style":"simple","text":"بـِت","points":[{"offset":3,"priority":3}]},
+    {"style":"simple","text":"بـت","points":[{"offset":2,"priority":9}]},
+    {"style":"simple","text":"لا بلا","points":[]},
+    {"style":"simple","text":"ب‍ب ب‌ب","points":[{"offset":2,"priority":3}]},
+    {"style":"simple","text":"😺 پیشگام","points":[{"offset":6,"priority":8},{"offset":7,"priority":6}]},
+    {"style":"naskh","text":"ممممممبح","points":[{"offset":1,"priority":0},{"offset":2,"priority":0},{"offset":3,"priority":0},{"offset":4,"priority":0},{"offset":5,"priority":0}]},
+    {"style":"naskh","text":"بببط مـِمبح","points":[{"offset":1,"priority":2},{"offset":3,"priority":9},{"offset":8,"priority":3}]},
+    {"style":"nastaliq","text":"بببط مـِمبح","points":[{"offset":8,"priority":3}]},
+    {"style":"nastaliq","text":"نستعلیق فارسی","points":[{"offset":2,"priority":9},{"offset":4,"priority":0},{"offset":9,"priority":4}]}
+  ],
+  "allocations": [
+    {"name":"logical tie and spreading","natural":20,"target":26.5,
+     "points":[{"offset":1,"priority":4,"widths":[10,12,14,16,18,20,22]},{"offset":3,"priority":4,"widths":[10,12,14,16,18,20,22]}],
+     "insertions":[{"offset":1,"count":1},{"offset":3,"count":2}]},
+    {"name":"priority and six-unit cap","natural":10,"target":100,
+     "points":[{"offset":1,"priority":9,"widths":[10,11,12,13,14,15,16,17]}],
+     "insertions":[{"offset":1,"count":6}]},
+    {"name":"non-growing and over-budget jumps; priority zero still fits","natural":20,"target":22.4,
+     "points":[{"offset":1,"priority":9,"widths":[10,10,12,13,14,15,16]},{"offset":2,"priority":8,"widths":[10,9,12,13,14,15,16]},{"offset":3,"priority":7,"widths":[10,12,13,14,15,16,17]},{"offset":4,"priority":0,"widths":[10,11,12,13,14,15,16]}],
+     "insertions":[{"offset":4,"count":1}]}
+  ]
+}
