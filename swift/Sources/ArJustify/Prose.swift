@@ -186,7 +186,10 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
             if !range.isEmpty {
                 let original = CTTypesetterCreateLine(typesetter, CFRange(location: cursor, length: count))
                 let isolated = makeLine(plan, in: paragraph, font: font, direction: direction)
-                if !preservesOrder(original, isolated: isolated, plan: plan) {
+                let isolationOverflows = advance(isolated) > width + 0.001 &&
+                    advance(end == next ? original : CTTypesetterCreateLine(
+                        typesetter, CFRange(location: cursor, length: range.count))) <= width + 0.001
+                if isolationOverflows || !preservesOrder(original, isolated: isolated, plan: plan) {
                     return ParagraphPlan(sourceRange: paragraphRange, lines: [], useNativeLayout: true)
                 }
             }

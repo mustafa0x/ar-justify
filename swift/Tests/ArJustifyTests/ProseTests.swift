@@ -45,15 +45,26 @@ final class ProseTests: XCTestCase {
     func testSplitTokenIsNeverElongatedAndSubClusterWidthStillAdvances() {
         let word = "بببببببببب"
         let options = ProseOptions(justifyLastLine: true)
-        let lines = justifyArabic(text: word, width: 44, font: font, options: options)[0].lines
+        let paragraph = justifyArabic(text: word, width: 78, font: font, options: options)[0]
+        XCTAssertFalse(paragraph.useNativeLayout)
+        let lines = paragraph.lines
         XCTAssertGreaterThan(lines.count, 1)
         XCTAssertTrue(lines.allSatisfy { $0.insertions.isEmpty })
-        XCTAssertEqual(lines.map { $0.displayText(in: word).text }.joined(), word)
+        let slices = lines.map { $0.displayText(in: word).text }
+        XCTAssertEqual(slices.joined(), word)
+        XCTAssertTrue(slices.contains { !fitLine(text: $0, width: 78, font: font).insertions.isEmpty })
 
         let clusters = "😺بّ"
         let tiny = justifyArabic(text: clusters, width: 0.1, font: font)[0].lines
         XCTAssertEqual(tiny.map(\.sourceRange), [0..<2, 2..<4])
         XCTAssertEqual(tiny.map { $0.displayText(in: clusters).text }, ["😺", "بّ"])
+    }
+
+    func testFallsBackWhenIsolationMakesAFittingArabicLineOverflow() {
+        let text = "بببببببببب"
+        let paragraph = justifyArabic(text: text, width: 44, font: font)[0]
+        XCTAssertTrue(paragraph.useNativeLayout)
+        XCTAssertTrue(paragraph.lines.isEmpty)
     }
 
     func testMixedTextUsesParagraphFallbackOnlyWhenVisualOrderChanges() {
