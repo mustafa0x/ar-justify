@@ -1,0 +1,82 @@
+import CoreText
+import XCTest
+@testable import ArJustify
+
+final class ProseTests: XCTestCase {
+    private let font = CTFontCreateWithName("GeezaPro" as CFString, 24, nil)
+
+    func testHardBreaksKeepBlankRowsAndSourceOffsets() {
+        let text = "لا\r\n\r\nلا\rلا\nلا\u{2028}لا\u{2029}"
+        let paragraphs = justifyArabic(text: text, width: 70, font: font)
+        XCTAssertEqual(paragraphs.map(\.sourceRange), [0..<2, 4..<4, 6..<8, 9..<11, 12..<14, 15..<17, 18..<18])
+        XCTAssertEqual(paragraphs.flatMap(\.lines).map { $0.displayText(in: text).text }, ["لا", "", "لا", "لا", "لا", "لا", ""])
+    }
+
+    func testGapOnlyLinesReachMarginAndDefaultLastLineStaysNatural() {
+        let text = "لا  لا لا لا لا"
+        let lines = justifyArabic(text: text, width: 45, font: font)[0].lines
+        XCTAssertEqual(lines.map(\.sourceRange), [0..<6, 7..<12, 13..<15])
+        XCTAssertTrue(lines.allSatisfy { $0.insertions.isEmpty })
+        XCTAssertEqual(lines[0].gaps.map(\.range), [2..<4])
+        XCTAssertEqual(advance(makeLine(lines[0], in: text, font: font)), 45, accuracy: 0.001)
+        XCTAssertEqual(advance(makeLine(lines[1], in: text, font: font)), 45, accuracy: 0.001)
+        XCTAssertTrue(lines[2].gaps.isEmpty)
+    }
+
+    func testWhitespaceAndGapCoordinatesWithInsertions() throws {
+        let options = ProseOptions(justifyLastLine: true)
+        let text = "  لا  لا\u{00a0}لا\u{feff}لا  "
+        let line = try XCTUnwrap(justifyArabic(text: text, width: 125, font: font, options: options)[0].lines.first)
+        XCTAssertEqual(line.displayText(in: text).text, text)
+        XCTAssertEqual(line.gaps.map(\.range), [4..<6])
+
+        let joined = "بسم لا  لا"
+        let decorated = try XCTUnwrap(justifyArabic(text: joined, width: 100, font: font, options: options)[0].lines.first)
+        let count = try XCTUnwrap(decorated.insertions.first).count
+        XCTAssertEqual(decorated.displayText(in: joined).gaps.map(\.range), [(3 + count)..<(4 + count), (6 + count)..<(8 + count)])
+        XCTAssertEqual(advance(makeLine(decorated, in: joined, font: font)), 100, accuracy: 0.001)
+    }
+
+    func testSplitTokenIsNeverElongatedAndSubClusterWidthStillAdvances() {
+        let word = "بببببببببب"
+        let options = ProseOptions(justifyLastLine: true)
+        let lines = justifyArabic(text: word, width: 44, font: font, options: options)[0].lines
+        XCTAssertGreaterThan(lines.count, 1)
+        XCTAssertTrue(lines.allSatisfy { $0.insertions.isEmpty })
+        XCTAssertEqual(lines.map { $0.displayText(in: word).text }.joined(), word)
+
+        let clusters = "😺بّ"
+        let tiny = justifyArabic(text: clusters, width: 0.1, font: font)[0].lines
+        XCTAssertEqual(tiny.map(\.sourceRange), [0..<2, 2..<4])
+        XCTAssertEqual(tiny.map { $0.displayText(in: clusters).text }, ["😺", "بّ"])
+    }
+
+    func testMixedTextUsesParagraphFallbackOnlyWhenVisualOrderChanges() {
+        let mixed = "قبل abc 12! بعد"
+        let safe = justifyArabic(text: mixed, width: 74, font: font)[0]
+        XCTAssertFalse(safe.useNativeLayout)
+        XCTAssertEqual(safe.lines.map { $0.displayText(in: mixed).text }, ["قبل abc", "12! بعد"])
+        let unsafe = justifyArabic(text: "قبل abc - 123 بعد", width: 28, font: font)[0]
+        XCTAssertTrue(unsafe.useNativeLayout)
+        XCTAssertTrue(unsafe.lines.isEmpty)
+    }
+
+    func testJoiningFontShapesWithinBudgetAndDraws() throws {
+        let text = "بسم"
+        let plan = fitLine(text: text, width: 60, font: font)
+        XCTAssertFalse(plan.insertions.isEmpty)
+        let line = makeLine(plan, in: text, font: font)
+        XCTAssertGreaterThan(advance(line), advance(makeLine(fitLine(text: text, width: 0, font: font), in: text, font: font)))
+        XCTAssertLessThanOrEqual(advance(line), 60)
+        let context = try XCTUnwrap(CGContext(data: nil, width: 100, height: 64, bitsPerComponent: 8,
+                                              bytesPerRow: 100, space: CGColorSpaceCreateDeviceGray(),
+                                              bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 100, height: 64))
+        context.setFillColor(gray: 0, alpha: 1)
+        context.textPosition = CGPoint(x: 5, y: 24)
+        CTLineDraw(line, context)
+        let pixels = UnsafeBufferPointer(start: context.data!.assumingMemoryBound(to: UInt8.self), count: 6400)
+        XCTAssertGreaterThan(pixels.filter { $0 < 128 }.count, 10)
+    }
+}

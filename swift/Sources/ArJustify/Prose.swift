@@ -1,0 +1,192 @@
+import CoreText
+import Foundation
+
+public enum BaseDirection { case rtl, ltr }
+
+public struct ProseOptions {
+    public var style: Style
+    public var justifyLastLine: Bool
+    public var direction: BaseDirection
+
+    public init(style: Style = .simple, justifyLastLine: Bool = false, direction: BaseDirection = .rtl) {
+        self.style = style
+        self.justifyLastLine = justifyLastLine
+        self.direction = direction
+    }
+}
+
+public struct ParagraphPlan {
+    public let sourceRange: Range<Int>
+    public let lines: [LinePlan]
+    public let useNativeLayout: Bool
+}
+
+private let hardBreaks = try! NSRegularExpression(pattern: #"\r\n|[\r\n\u2028\u2029]"#)
+private let wordGaps = try! NSRegularExpression(
+    pattern: "(?<=\(nonWhitespace)) +(?=\(nonWhitespace))"
+)
+
+func attributed(_ display: DisplayText, font: CTFont, direction: BaseDirection) -> NSAttributedString {
+    var base: CTWritingDirection = direction == .rtl ? .rightToLeft : .leftToRight
+    let paragraph = withUnsafePointer(to: &base) { pointer in
+        var setting = CTParagraphStyleSetting(spec: .baseWritingDirection,
+                                              valueSize: MemoryLayout<CTWritingDirection>.size, value: pointer)
+        return CTParagraphStyleCreate(&setting, 1)
+    }
+    let result = NSMutableAttributedString(string: display.text, attributes: [
+        NSAttributedString.Key(kCTFontAttributeName as String): font,
+        NSAttributedString.Key(kCTParagraphStyleAttributeName as String): paragraph,
+    ])
+    for gap in display.gaps {
+        result.addAttribute(NSAttributedString.Key(kCTKernAttributeName as String), value: gap.extraAdvance,
+                            range: NSRange(location: gap.range.lowerBound, length: 1))
+    }
+    return result
+}
+
+public func makeLine(_ plan: LinePlan, in source: String, font: CTFont, direction: BaseDirection = .rtl) -> CTLine {
+    CTLineCreateWithAttributedString(attributed(plan.displayText(in: source), font: font, direction: direction))
+}
+
+func advance(_ line: CTLine) -> Double {
+    CTLineGetTypographicBounds(line, nil, nil, nil)
+}
+
+func lineMeasurer(font: CTFont, direction: BaseDirection) -> LineMeasurer {
+    func line(_ text: String) -> CTLine {
+        CTLineCreateWithAttributedString(attributed(DisplayText(text: text, gaps: []), font: font, direction: direction))
+    }
+    return LineMeasurer(lineAdvance: { advance(line($0)) }, wordAdvance: { text in
+        let result = line(text)
+        // A fallback run supplying an isolated tatweel is not contextual elongation.
+        let chars = Array(text.utf16)
+        let runs = CTLineGetGlyphRuns(result) as! [CTRun]
+        func runFont(_ run: CTRun) -> CTFont {
+            (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName]! as! CTFont
+        }
+        for run in runs {
+            let range = CTRunGetStringRange(run)
+            for i in range.location..<(range.location + range.length) where chars[i] == 0x0640 {
+                let font = runFont(run)
+                var tatweel: UniChar = 0x0640
+                var glyph: CGGlyph = 0
+                guard CTFontGetGlyphsForCharacters(font, &tatweel, &glyph, 1) else { return nil }
+                if (i == range.location && i > 0 && chars[i - 1] != 0x0020)
+                    || (i == range.location + range.length - 1 && i + 1 < chars.count && chars[i + 1] != 0x0020) {
+                    for neighbor in runs {
+                        let r = CTRunGetStringRange(neighbor)
+                        for index in [i - 1, i + 1] where (r.location..<(r.location + r.length)).contains(index) {
+                            // Only compare Arabic neighbors, not punctuation or Latin runs.
+                            if (0x0600...0x06FF).contains(chars[index]) && !CFEqual(font, runFont(neighbor)) { return nil }
+                        }
+                    }
+                }
+            }
+        }
+        return advance(result)
+    })
+}
+
+public func fitLine(text: String, width: Double, font: CTFont, style: Style = .simple) -> LinePlan {
+    let measurer = lineMeasurer(font: font, direction: .rtl)
+    var cache: [[UInt16]: Double?] = [:]
+    return fitSlice(text, range: 0..<text.utf16.count, width: width, candidates: candidates(text, style),
+                    measurer: measurer, cache: &cache, verify: measurer.wordAdvance)
+}
+
+private func visualOrder(_ line: CTLine, offsets: [Int?], origin: Int) -> [Int] {
+    (CTLineGetGlyphRuns(line) as! [CTRun]).flatMap { run -> [Int] in
+        let r = CTRunGetStringRange(run)
+        let range = r.location..<(r.location + r.length)
+        let rtl = CTRunGetStatus(run).contains(.rightToLeft)
+        return (rtl ? Array(range.reversed()) : Array(range)).compactMap { i in
+            let index = i - origin
+            guard offsets.indices.contains(index), let offset = offsets[index] else { return nil }
+            return offset * 2 + (rtl ? 1 : 0)
+        }
+    }
+}
+
+public func justifyArabic(text: String, width: Double, font: CTFont,
+                          options: ProseOptions = ProseOptions()) -> [ParagraphPlan] {
+    layoutParagraphs(text: text, width: width, font: font, options: options, justify: true)
+}
+
+func layoutParagraphs(text: String, width: Double, font: CTFont,
+                      options: ProseOptions, justify: Bool) -> [ParagraphPlan] {
+    let source = text as NSString
+    var start = 0
+    var ranges: [Range<Int>] = []
+    for separator in hardBreaks.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+        ranges.append(start..<separator.range.location)
+        start = NSMaxRange(separator.range)
+    }
+    ranges.append(start..<source.length)
+    let measurer = lineMeasurer(font: font, direction: options.direction)
+    var cache: [[UInt16]: Double?] = [:]
+    return ranges.map { paragraphRange in
+        let paragraph = source.slice(paragraphRange)
+        let utf16 = paragraph as NSString
+        let typesetter = CTTypesetterCreateWithAttributedString(
+            attributed(DisplayText(text: paragraph, gaps: []), font: font, direction: options.direction))
+        let points = justify ? candidates(paragraph, options.style) : []
+        var lines: [LinePlan] = []
+        var cursor = 0
+        repeat {
+            var count = CTTypesetterSuggestLineBreak(typesetter, cursor, max(0, width))
+            if count == 0 && cursor < utf16.length {
+                count = CTTypesetterSuggestClusterBreak(typesetter, cursor, max(0, width))
+                if count == 0 { count = utf16.rangeOfComposedCharacterSequence(at: cursor).length }
+            }
+            let next = cursor + count
+            let nonfinal = next < utf16.length
+            var end = next
+            if nonfinal {
+                while end > cursor && [0x20, 0x09].contains(utf16.character(at: end - 1)) { end -= 1 }
+            }
+            let range = cursor..<end
+            let expand = justify && (nonfinal || options.justifyLastLine)
+            var plan = fitSlice(paragraph, range: range, width: width, candidates: expand ? points : [],
+                                measurer: measurer, cache: &cache, verify: measurer.wordAdvance)
+            if expand && plan.residualWidth > 0 {
+                let gaps = wordGaps.matches(in: paragraph, range: NSRange(location: cursor, length: range.count))
+                if !gaps.isEmpty {
+                    let extra = plan.residualWidth / Double(gaps.count)
+                    let spaced = LinePlan(sourceRange: range, insertions: plan.insertions, residualWidth: 0, gaps: gaps.map {
+                        WordGap(range: $0.range.location..<NSMaxRange($0.range), extraAdvance: extra)
+                    })
+                    let measured = advance(makeLine(spaced, in: paragraph, font: font, direction: options.direction))
+                    if abs(measured - width) < 0.001 {
+                        plan = LinePlan(sourceRange: range, insertions: plan.insertions,
+                                        residualWidth: max(0, width - measured), gaps: spaced.gaps)
+                    }
+                }
+            }
+            if !range.isEmpty {
+                let original = CTTypesetterCreateLine(typesetter, CFRange(location: cursor, length: count))
+                let isolated = makeLine(plan, in: paragraph, font: font, direction: options.direction)
+                var offsets: [Int?] = []
+                var insertions = plan.insertions[...]
+                for i in range {
+                    if let insertion = insertions.first, insertion.offset == i {
+                        offsets += Array(repeating: nil, count: insertion.count)
+                        insertions = insertions.dropFirst()
+                    }
+                    offsets.append(i)
+                }
+                if visualOrder(original, offsets: range.map(Optional.some), origin: cursor) !=
+                    visualOrder(isolated, offsets: offsets, origin: 0) {
+                    return ParagraphPlan(sourceRange: paragraphRange, lines: [], useNativeLayout: true)
+                }
+            }
+            let origin = paragraphRange.lowerBound
+            lines.append(LinePlan(sourceRange: (origin + cursor)..<(origin + end),
+                                  insertions: plan.insertions.map { Insertion(offset: origin + $0.offset, count: $0.count) },
+                                  residualWidth: plan.residualWidth,
+                                  gaps: plan.gaps.map { WordGap(range: (origin + $0.range.lowerBound)..<(origin + $0.range.upperBound),
+                                                               extraAdvance: $0.extraAdvance) }))
+            cursor = next
+        } while cursor < utf16.length
+        return ParagraphPlan(sourceRange: paragraphRange, lines: lines, useNativeLayout: false)
+    }
+}

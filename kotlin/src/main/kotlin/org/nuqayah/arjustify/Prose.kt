@@ -1,0 +1,165 @@
+package org.nuqayah.arjustify
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.icu.text.Bidi
+import android.text.Layout
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import android.text.style.ReplacementSpan
+import kotlin.math.ceil
+import kotlin.math.floor
+
+enum class BaseDirection { RTL, LTR }
+
+data class ProseOptions(
+    val style: Style = Style.SIMPLE,
+    val justifyLastLine: Boolean = false,
+    val direction: BaseDirection = BaseDirection.RTL
+)
+
+data class ParagraphPlan(val sourceRange: SourceRange, val lines: List<LinePlan>, val useNativeLayout: Boolean)
+
+private val hardBreaks = Regex("""\r\n|[\r\n\u2028\u2029]""")
+private val wordGaps = Regex(
+    """(?<=$nonWhitespace) +(?=$nonWhitespace)"""
+)
+
+private fun layout(text: CharSequence, paint: TextPaint, width: Int, direction: BaseDirection): StaticLayout =
+    StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+        .setTextDirection(if (direction == BaseDirection.RTL) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
+        .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+        .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+        .build()
+
+private class GapSpan(private val width: Int) : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int = width
+    override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int,
+                      x: Float, top: Int, y: Int, bottom: Int, paint: Paint) = Unit
+}
+
+private fun unwrapped(display: DisplayText, paint: TextPaint, direction: BaseDirection): StaticLayout? {
+    val text = if (display.gaps.isEmpty()) display.text else SpannableString(display.text).apply {
+        // ReplacementSpan measures in whole pixels, including the original space.
+        val space = paint.measureText(" ")
+        var ideal = 0.0
+        var assigned = 0
+        for ((range, extra) in display.gaps) {
+            ideal += space + extra
+            val next = floor(ideal).toInt()
+            setSpan(GapSpan(next - assigned), range.start, range.start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            assigned = next
+        }
+    }
+    val width = ceil(Layout.getDesiredWidth(text, paint).toDouble() + 20.0 * text.count { it == '\t' })
+        .toInt().coerceIn(0, Int.MAX_VALUE - 1) + 1
+    return layout(text, paint, width, direction).takeIf { it.lineCount == 1 && it.getLineEnd(0) == text.length }
+}
+
+fun makeLineLayout(
+    plan: LinePlan, source: String, paint: TextPaint, direction: BaseDirection = BaseDirection.RTL
+): StaticLayout? = unwrapped(plan.displayText(source), paint, direction)
+
+internal fun lineMeasurer(paint: TextPaint, direction: BaseDirection): LineMeasurer {
+    fun advance(text: String) = unwrapped(DisplayText(text, emptyList()), paint, direction)?.getLineWidth(0)?.toDouble()
+    val tatweelAvailable = paint.hasGlyph("ـ")
+    return LineMeasurer(::advance) { text -> if (tatweelAvailable) advance(text) else null }
+}
+
+fun fitLine(text: String, widthPx: Double, paint: TextPaint, style: Style = Style.SIMPLE): LinePlan =
+    fitLine(text, widthPx, lineMeasurer(paint, BaseDirection.RTL), style)
+
+private fun bidi(text: String, direction: BaseDirection) = Bidi().apply {
+    setPara(text, if (direction == BaseDirection.RTL) 1 else 0, null)
+}
+
+private fun preservesOrder(
+    original: Bidi, display: DisplayText, plan: LinePlan, end: Int, direction: BaseDirection
+): Boolean {
+    val (start, visibleEnd) = plan.sourceRange
+    val originalLine = original.setLine(start, end)
+    val reference = originalLine.visualMap.filter { it in 0 until visibleEnd - start }
+        .map { it * 2 + (originalLine.getLevelAt(it).toInt() and 1) }
+    val offsets = IntArray(display.text.length) { -1 }
+    var generated = 0
+    var insertion = 0
+    for (i in start until visibleEnd) {
+        plan.insertions.getOrNull(insertion)?.takeIf { it.offset == i }?.let {
+            generated += it.count
+            insertion++
+        }
+        offsets[i - start + generated] = i - start
+    }
+    // Android's measured paragraph sees a replacement object, not a space, at each span.
+    val bidiText = if (display.gaps.isEmpty()) display.text else display.text.toCharArray().apply {
+        for (gap in display.gaps) this[gap.range.start] = '\uFFFC'
+    }.concatToString()
+    val isolated = bidi(bidiText, direction)
+    return reference == isolated.visualMap.asIterable().mapNotNull { index ->
+        offsets.getOrNull(index)?.takeIf { it >= 0 }?.let { it * 2 + (isolated.getLevelAt(index).toInt() and 1) }
+    }
+}
+
+fun justifyArabic(text: String, widthPx: Double, paint: TextPaint, options: ProseOptions = ProseOptions()): List<ParagraphPlan> =
+    layoutParagraphs(text, widthPx, paint, options, justify = true)
+
+internal fun layoutParagraphs(
+    text: String, width: Double, paint: TextPaint, options: ProseOptions, justify: Boolean
+): List<ParagraphPlan> {
+    val ranges = buildList {
+        var start = 0
+        for (separator in hardBreaks.findAll(text)) {
+            add(SourceRange(start, separator.range.first))
+            start = separator.range.last + 1
+        }
+        add(SourceRange(start, text.length))
+    }
+    val measurer = lineMeasurer(paint, options.direction)
+    val cache = mutableMapOf<String, Double?>()
+    return ranges.map { paragraphRange ->
+        val origin = paragraphRange.start
+        val paragraph = text.substring(origin, paragraphRange.end)
+        val natural = layout(paragraph, paint, floor(width).toInt().coerceAtLeast(0), options.direction)
+        val original = bidi(paragraph, options.direction)
+        val points = if (justify) candidates(paragraph, options.style) else emptyList()
+        val lines = mutableListOf<LinePlan>()
+        for (i in 0 until natural.lineCount) {
+            val start = natural.getLineStart(i)
+            val end = natural.getLineEnd(i)
+            val nonfinal = i < natural.lineCount - 1
+            var visibleEnd = end
+            if (nonfinal) {
+                while (visibleEnd > start && paragraph[visibleEnd - 1] in " \t") visibleEnd--
+            }
+            val range = SourceRange(start, visibleEnd)
+            val expand = justify && (nonfinal || options.justifyLastLine)
+            var plan = fitSlice(paragraph, range, width, if (expand) points else emptyList(), measurer, cache)
+            if (expand && plan.residualWidth > 0) {
+                val slice = paragraph.substring(start, visibleEnd)
+                val gaps = wordGaps.findAll(slice).toList()
+                if (gaps.isNotEmpty()) {
+                    val extra = plan.residualWidth / gaps.size
+                    val spaced = plan.copy(gaps = gaps.map {
+                        WordGap(SourceRange(start + it.range.first, start + it.range.last + 1), extra)
+                    })
+                    val advance = makeLineLayout(spaced, paragraph, paint, options.direction)?.getLineWidth(0)?.toDouble()
+                    if (advance != null && width - advance in 0.0..1.0) {
+                        plan = spaced.copy(residualWidth = width - advance)
+                    }
+                }
+            }
+            if (visibleEnd > start && !preservesOrder(original, plan.displayText(paragraph), plan, end, options.direction)) {
+                return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
+            }
+            lines += plan.copy(
+                sourceRange = SourceRange(origin + start, origin + visibleEnd),
+                insertions = plan.insertions.map { it.copy(offset = origin + it.offset) },
+                gaps = plan.gaps.map { (r, extra) -> WordGap(SourceRange(origin + r.start, origin + r.end), extra) }
+            )
+        }
+        ParagraphPlan(paragraphRange, lines, useNativeLayout = false)
+    }
+}

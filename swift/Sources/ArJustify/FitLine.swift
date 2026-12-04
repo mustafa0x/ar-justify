@@ -63,9 +63,8 @@ struct Candidate {
 }
 
 // ECMAScript whitespace, not the platform's whitespace class.
-private let tokens = try! NSRegularExpression(
-    pattern: #"[^\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+"#
-)
+let nonWhitespace = #"[^\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]"#
+private let tokens = try! NSRegularExpression(pattern: nonWhitespace + "+")
 
 func candidates(_ text: String, _ style: Style) -> [Candidate] {
     let ranges = tokens.matches(in: text, range: NSRange(location: 0, length: text.utf16.count))
@@ -99,7 +98,8 @@ func allocate(_ points: [Point], natural: Double, target: Double,
 }
 
 func fitSlice(_ text: String, range: Range<Int>, width: Double, candidates: [Candidate],
-              measurer: LineMeasurer, cache: inout [[UInt16]: Double?]) -> LinePlan {
+              measurer: LineMeasurer, cache: inout [[UInt16]: Double?],
+              verify: ((String) -> Double?)? = nil) -> LinePlan {
     let source = text as NSString
     let slice = source.slice(range)
     guard let natural = measurer.lineAdvance(slice), natural.isFinite else {
@@ -128,7 +128,7 @@ func fitSlice(_ text: String, range: Range<Int>, width: Double, candidates: [Can
     if insertions.isEmpty { return unchanged }
 
     let proposed = LinePlan(sourceRange: range, insertions: insertions, residualWidth: 0, gaps: [])
-    guard let verified = measurer.lineAdvance(proposed.displayText(in: text).text),
+    guard let verified = (verify ?? measurer.lineAdvance)(proposed.displayText(in: text).text),
           verified > natural && verified <= width else { return unchanged }
     return LinePlan(sourceRange: range, insertions: insertions, residualWidth: width - verified, gaps: [])
 }

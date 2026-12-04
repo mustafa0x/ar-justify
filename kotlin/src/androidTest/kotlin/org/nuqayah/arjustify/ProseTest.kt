@@ -1,0 +1,92 @@
+package org.nuqayah.arjustify
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.text.TextPaint
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProseTest {
+    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 32f }
+    private fun width(text: String) = lineMeasurer(paint, BaseDirection.RTL).lineAdvance(text)!!
+    private fun drawAdvance(plan: LinePlan, text: String) = makeLineLayout(plan, text, paint)!!.getLineWidth(0).toDouble()
+
+    @Test fun hardBreaksKeepBlankRowsAndSourceOffsets() {
+        val text = "لا\r\n\r\nلا\rلا\nلا\u2028لا\u2029"
+        val paragraphs = justifyArabic(text, 100.0, paint)
+        assertEquals(listOf(SourceRange(0, 2), SourceRange(4, 4), SourceRange(6, 8), SourceRange(9, 11),
+            SourceRange(12, 14), SourceRange(15, 17), SourceRange(18, 18)), paragraphs.map { it.sourceRange })
+        assertEquals(listOf("لا", "", "لا", "لا", "لا", "لا", ""),
+            paragraphs.flatMap { it.lines }.map { it.displayText(text).text })
+    }
+
+    @Test fun gapOnlyLinesReachMarginAndDefaultLastLineStaysNatural() {
+        val text = "لا  لا لا لا لا"
+        val target = width("لا  لا") + 4.75
+        val lines = justifyArabic(text, target, paint).single().lines
+        assertEquals(listOf(SourceRange(0, 6), SourceRange(7, 12), SourceRange(13, 15)), lines.map { it.sourceRange })
+        assertTrue(lines.all { it.insertions.isEmpty() })
+        assertEquals(listOf(SourceRange(2, 4)), lines[0].gaps.map { it.range })
+        assertTrue(target - drawAdvance(lines[0], text) in 0.0..1.0)
+        assertTrue(target - drawAdvance(lines[1], text) in 0.0..1.0)
+        assertTrue(lines[2].gaps.isEmpty())
+    }
+
+    @Test fun whitespaceAndGapCoordinatesWithInsertions() {
+        val options = ProseOptions(justifyLastLine = true)
+        val text = "  لا  لا\u00a0لا\ufeffلا  "
+        val line = justifyArabic(text, width(text) + 12, paint, options).single().lines.single()
+        assertEquals(text, line.displayText(text).text)
+        assertEquals(listOf(SourceRange(4, 6)), line.gaps.map { it.range })
+
+        val joined = "بسم لا  لا"
+        val target = width(joined) + 27
+        val decorated = justifyArabic(joined, target, paint, options).single().lines.single()
+        val count = decorated.insertions.first().count
+        assertEquals(listOf(SourceRange(3 + count, 4 + count), SourceRange(6 + count, 8 + count)),
+            decorated.displayText(joined).gaps.map { it.range })
+        assertTrue(target - drawAdvance(decorated, joined) in 0.0..1.0)
+    }
+
+    @Test fun splitTokenIsNeverElongatedAndSubClusterWidthStillAdvances() {
+        val word = "بببببببببب"
+        val lines = justifyArabic(word, width(word) * 0.55, paint, ProseOptions(justifyLastLine = true)).single().lines
+        assertTrue(lines.size > 1)
+        assertTrue(lines.all { it.insertions.isEmpty() })
+        assertEquals(word, lines.joinToString("") { it.displayText(word).text })
+
+        val clusters = "😺بّ"
+        val tiny = justifyArabic(clusters, 0.1, paint).single().lines
+        assertEquals(listOf(SourceRange(0, 2), SourceRange(2, 4)), tiny.map { it.sourceRange })
+    }
+
+    @Test fun mixedTextUsesParagraphFallbackOnlyWhenVisualOrderChanges() {
+        val mixed = "قبل abc 12! بعد"
+        val safe = justifyArabic(mixed, maxOf(width("قبل abc"), width("12! بعد")) + 2, paint).single()
+        assertFalse(safe.useNativeLayout)
+        assertEquals(listOf("قبل abc", "12! بعد"), safe.lines.map { it.displayText(mixed).text })
+
+        val unsafe = justifyArabic("قبل abc - 123 بعد", width("ab") + 1, paint).single()
+        assertTrue(unsafe.useNativeLayout)
+        assertTrue(unsafe.lines.isEmpty())
+    }
+
+    @Test fun joiningFontShapesWithinBudgetAndDraws() {
+        val text = "بسم"
+        val target = width(text) + 25
+        val plan = fitLine(text, target, paint)
+        assertTrue(plan.insertions.isNotEmpty())
+        val layout = makeLineLayout(plan, text, paint)!!
+        assertTrue(layout.getLineWidth(0) > width(text))
+        assertTrue(layout.getLineWidth(0) <= target)
+        val bitmap = Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.WHITE)
+        layout.draw(Canvas(bitmap))
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        assertTrue(pixels.count { it != Color.WHITE } > 10)
+        bitmap.recycle()
+    }
+}

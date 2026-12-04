@@ -37,7 +37,8 @@ data class LinePlan(
 internal data class Candidate(val point: Point, val token: SourceRange)
 
 // ECMAScript whitespace, not the platform's whitespace class.
-private val tokens = Regex("""[^\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+""")
+internal const val nonWhitespace = """[^\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]"""
+private val tokens = Regex("$nonWhitespace+")
 
 internal fun candidates(text: String, style: Style): List<Candidate> {
     val ranges = tokens.findAll(text).map { SourceRange(it.range.first, it.range.last + 1) }.toList()
