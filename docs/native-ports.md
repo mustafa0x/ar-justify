@@ -10,6 +10,8 @@ Keep source text for copying, search, and accessibility. Ranges and insertion of
 
 If a paragraph says `useNativeLayout`, render the original paragraph with native wrapping and the same direction; do not draw isolated lines. Keep native justification off unless you know it preserves the breaks. Android's glyph availability check can include fallback. If a font produces disconnected tatweels, set `enableKashidas = false` in `ProseOptions` or `PoemOptions`; prose will still widen ordinary word gaps. For already-broken lines a custom measurer can decline unusable word variants.
 
+On Android, native paragraph fallback may wrap between a space and a combining mark attached to it; the original text is preserved.
+
 ## Local verification
 
 ```sh

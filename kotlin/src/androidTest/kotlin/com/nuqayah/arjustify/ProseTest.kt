@@ -5,6 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import org.junit.Assert.*
 import org.junit.Test
@@ -125,6 +128,51 @@ class ProseTest {
             assertTrue(line.sourceRange.end in boundaries)
         }
         assertEquals(text, paragraph.lines.joinToString("") { it.displayText(text).text })
+    }
+
+    @Test fun nativeFallbackPreservesSourceAndWidthEvenIfAMarkedSpaceSplits() {
+        val acrossIcuBoundary = "👋\u2067\u001C\u06631 \u0652"
+        val cases = listOf(
+            Triple("ب \u0652بa", 25, BaseDirection.LTR),
+            Triple("ب \u0652ب\u20671\u2069", 43, BaseDirection.LTR),
+            Triple("\u202D \u0652بج\u202C", 30, BaseDirection.RTL),
+            Triple(acrossIcuBoundary, 33, BaseDirection.LTR)
+        )
+        for ((text, target, direction) in cases) {
+            val paragraph = justifyArabic(text, target.toDouble(), naskhPaint, ProseOptions(direction = direction)).single()
+            assertEquals(SourceRange(0, text.length), paragraph.sourceRange)
+            // The ICU-boundary case can also produce drawable fixed ranges on newer Android.
+            if (text != acrossIcuBoundary) assertTrue(paragraph.useNativeLayout)
+            fun assertWidth(visible: CharSequence, advance: Float) {
+                val limit = if (text == acrossIcuBoundary && (visible.toString() == "👋" || visible.toString() == "👋\u2067")) {
+                    // A single naturally overwide emoji cannot be broken to fit.
+                    maxOf(target.toFloat(), naskhPaint.measureText("👋"))
+                } else target.toFloat()
+                assertTrue("visible text '$visible' measures $advance px for $limit px", advance <= limit)
+            }
+            val drawnSource = if (paragraph.useNativeLayout) {
+                assertTrue(paragraph.lines.isEmpty())
+                val (start, end) = paragraph.sourceRange
+                val layout = StaticLayout.Builder.obtain(text, start, end, naskhPaint, target)
+                    .setTextDirection(if (direction == BaseDirection.LTR) TextDirectionHeuristics.LTR else TextDirectionHeuristics.RTL)
+                    .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                    .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+                    .build()
+                (0 until layout.lineCount).joinToString("") { line ->
+                    val lineStart = layout.getLineStart(line)
+                    // The wrapped layout doesn't draw trailing break spaces, but they remain in the source.
+                    assertWidth(layout.text.subSequence(lineStart, layout.getLineVisibleEnd(line)), layout.getLineMax(line))
+                    layout.text.subSequence(lineStart, layout.getLineEnd(line))
+                }
+            } else {
+                paragraph.lines.joinToString("") { plan ->
+                    val layout = makeLineLayout(plan, text, naskhPaint, direction)!!
+                    assertWidth(layout.text, layout.getLineWidth(0))
+                    layout.text
+                }
+            }
+            assertEquals(text, drawnSource)
+        }
     }
 
     @Test fun splitTokenIsNeverElongatedAndSubClusterWidthStillAdvances() {
