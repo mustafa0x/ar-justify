@@ -23,7 +23,7 @@ data class ProseOptions(
 
 data class ParagraphPlan(val sourceRange: SourceRange, val lines: List<LinePlan>, val useNativeLayout: Boolean)
 
-private val hardBreaks = Regex("""\r\n|[\r\n\u2028\u2029]""")
+internal val hardBreaks = Regex("""\r\n|[\r\n\u2028\u2029]""")
 private val wordGaps = Regex(
     """(?<=$nonWhitespace) +(?=$nonWhitespace)"""
 )
@@ -72,11 +72,11 @@ internal fun lineMeasurer(paint: TextPaint, direction: BaseDirection): LineMeasu
 fun fitLine(text: String, widthPx: Double, paint: TextPaint, style: Style = Style.SIMPLE): LinePlan =
     fitLine(text, widthPx, lineMeasurer(paint, BaseDirection.RTL), style)
 
-private fun bidi(text: String, direction: BaseDirection) = Bidi().apply {
+internal fun bidi(text: String, direction: BaseDirection) = Bidi().apply {
     setPara(text, if (direction == BaseDirection.RTL) 1 else 0, null)
 }
 
-private fun preservesOrder(
+internal fun preservesOrder(
     original: Bidi, display: DisplayText, plan: LinePlan, end: Int, direction: BaseDirection
 ): Boolean {
     val (start, visibleEnd) = plan.sourceRange

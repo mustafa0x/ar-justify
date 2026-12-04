@@ -21,7 +21,7 @@ public struct ParagraphPlan {
     public let useNativeLayout: Bool
 }
 
-private let hardBreaks = try! NSRegularExpression(pattern: #"\r\n|[\r\n\u2028\u2029]"#)
+let hardBreaks = try! NSRegularExpression(pattern: #"\r\n|[\r\n\u2028\u2029]"#)
 private let wordGaps = try! NSRegularExpression(
     pattern: "(?<=\(nonWhitespace)) +(?=\(nonWhitespace))"
 )
@@ -107,6 +107,21 @@ private func visualOrder(_ line: CTLine, offsets: [Int?], origin: Int) -> [Int] 
     }
 }
 
+func preservesOrder(_ original: CTLine, isolated: CTLine, plan: LinePlan) -> Bool {
+    let range = plan.sourceRange
+    var offsets: [Int?] = []
+    var insertions = plan.insertions[...]
+    for i in range {
+        if let insertion = insertions.first, insertion.offset == i {
+            offsets += Array(repeating: nil, count: insertion.count)
+            insertions = insertions.dropFirst()
+        }
+        offsets.append(i)
+    }
+    return visualOrder(original, offsets: range.map(Optional.some), origin: range.lowerBound) ==
+        visualOrder(isolated, offsets: offsets, origin: 0)
+}
+
 public func justifyArabic(text: String, width: Double, font: CTFont,
                           options: ProseOptions = ProseOptions()) -> [ParagraphPlan] {
     layoutParagraphs(text: text, width: width, font: font, options: options, justify: true)
@@ -165,17 +180,7 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
             if !range.isEmpty {
                 let original = CTTypesetterCreateLine(typesetter, CFRange(location: cursor, length: count))
                 let isolated = makeLine(plan, in: paragraph, font: font, direction: options.direction)
-                var offsets: [Int?] = []
-                var insertions = plan.insertions[...]
-                for i in range {
-                    if let insertion = insertions.first, insertion.offset == i {
-                        offsets += Array(repeating: nil, count: insertion.count)
-                        insertions = insertions.dropFirst()
-                    }
-                    offsets.append(i)
-                }
-                if visualOrder(original, offsets: range.map(Optional.some), origin: cursor) !=
-                    visualOrder(isolated, offsets: offsets, origin: 0) {
+                if !preservesOrder(original, isolated: isolated, plan: plan) {
                     return ParagraphPlan(sourceRange: paragraphRange, lines: [], useNativeLayout: true)
                 }
             }
