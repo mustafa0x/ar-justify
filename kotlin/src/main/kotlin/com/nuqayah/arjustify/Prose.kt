@@ -2,8 +2,6 @@ package com.nuqayah.arjustify
 
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.icu.lang.UCharacter
-import android.icu.lang.UProperty
 import android.icu.text.Bidi
 import android.icu.text.BreakIterator
 import android.text.Layout
@@ -68,10 +66,7 @@ private fun unwrapped(display: DisplayText, paint: TextPaint, direction: BaseDir
 
 fun makeLineLayout(
     plan: LinePlan, source: String, paint: TextPaint, direction: BaseDirection = BaseDirection.RTL
-): StaticLayout? {
-    val display = plan.contextualText?.let { DisplayText(it, emptyList()) } ?: plan.displayText(source)
-    return unwrapped(display, paint, direction)
-}
+): StaticLayout? = unwrapped(plan.displayText(source), paint, direction)
 
 internal fun lineMeasurer(paint: TextPaint, direction: BaseDirection): LineMeasurer {
     fun advance(text: String) = unwrapped(DisplayText(text, emptyList()), paint, direction)?.getLineWidth(0)?.toDouble()
@@ -114,39 +109,6 @@ internal fun preservesOrder(
     }
 }
 
-private fun contextualText(paragraph: String, bidi: Bidi, range: SourceRange, end: Int): String? {
-    val (start, visibleEnd) = range
-    if (start == visibleEnd || end > bidi.getParagraph(start).limit) return null
-    val line = bidi.setLine(start, end)
-    val base = line.paraLevel.toInt()
-    return buildString {
-        var level = base
-        var offset = 0
-        while (offset < visibleEnd - start) {
-            val run = line.getLogicalRun(offset)
-            // StaticLayout resolves an isolated slice again. Encode the original
-            // levels as overrides, raised by two so even the base run is explicit.
-            val target = run.embeddingLevel.toInt() + 2
-            while (level > target) {
-                append('\u202C')
-                level--
-            }
-            while (level < target) {
-                level++
-                append(if (level % 2 == 0) '\u202D' else '\u202E')
-            }
-            val limit = minOf(run.limit, visibleEnd - start)
-            while (offset < limit) {
-                val char = paragraph[start + offset++]
-                if (!UCharacter.hasBinaryProperty(char.code, UProperty.BIDI_CONTROL)) append(char)
-            }
-        }
-        repeat(level - base) { append('\u202C') }
-    }
-}
-
-private data class FrozenLine(val range: SourceRange, val end: Int, val measured: Double?)
-
 fun justifyArabic(text: String, widthPx: Double, paint: TextPaint, options: ProseOptions = ProseOptions()): List<ParagraphPlan> =
     layoutParagraphs(text, widthPx, paint, options)
 
@@ -170,8 +132,8 @@ internal fun layoutParagraphs(
         val paragraph = text.substring(origin, paragraphRange.end)
         var natural = layout(paragraph, paint, breakWidth, direction)
         val original = bidi(paragraph, direction)
-        val frozen = mutableListOf<FrozenLine>()
-        var snapped = false
+        val remaining = (if (options?.enableKashidas == true) candidates(paragraph, options.style) else emptyList()).listIterator()
+        val lines = mutableListOf<LinePlan>()
         val graphemes = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(paragraph) }
         var start = 0
         fun displayEnd(end: Int): Int {
@@ -190,7 +152,6 @@ internal fun layoutParagraphs(
             val suggested = natural.getLineEnd(natural.getLineForOffset(start))
             var end = suggested
             if (!graphemes.isBoundary(end)) {
-                snapped = true
                 val previous = graphemes.preceding(end)
                 end = if (previous > start) previous else graphemes.following(start)
             }
@@ -204,43 +165,27 @@ internal fun layoutParagraphs(
                 visibleEnd = displayEnd(end)
                 measured = measurer.lineAdvance(paragraph.substring(start, visibleEnd))
             }
-            frozen += FrozenLine(SourceRange(start, visibleEnd), end, measured)
+            val range = SourceRange(start, visibleEnd)
+            val expand = options != null && (end < paragraph.length || options.justifyLastLine)
+            val points = if (expand) remaining.takeForLine(range) else emptyList()
+            val fitted = fitSlice(paragraph, range, width, points, measurer, cache, natural = measured)
+                ?: return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
+            val plan = if (expand) fitted.withExpandedGaps(paragraph, width) {
+                makeLineLayout(it, paragraph, paint, direction)?.getLineWidth(0)?.toDouble()
+            } ?: fitted else fitted
+            if (visibleEnd > start && !preservesOrder(original, plan.displayText(paragraph), plan, end, direction)) {
+                return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
+            }
+            lines += plan.copy(
+                sourceRange = SourceRange(origin + start, origin + visibleEnd),
+                insertions = plan.insertions.map { it.copy(offset = origin + it.offset) },
+                gaps = plan.gaps.map { (r, extra) -> WordGap(SourceRange(origin + r.start, origin + r.end), extra) }
+            )
             start = end
             if (end != suggested && end < paragraph.length) {
                 natural = layout(paragraph, paint, breakWidth, direction, start = end)
             }
         } while (start < paragraph.length)
-
-        fun fallback(): ParagraphPlan {
-            if (!snapped) return ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
-            val contextual = frozen.map { (range, end, measured) ->
-                val slice = contextualText(paragraph, original, range, end)
-                val advance = if (slice == null) measured else measurer.lineAdvance(slice)
-                LinePlan(SourceRange(origin + range.start, origin + range.end), emptyList(),
-                    maxOf(0.0, width - (advance ?: width)), emptyList()).apply { contextualText = slice }
-            }
-            return ParagraphPlan(paragraphRange, contextual, useNativeLayout = false)
-        }
-
-        val remaining = (if (options?.enableKashidas == true) candidates(paragraph, options.style) else emptyList()).listIterator()
-        val lines = mutableListOf<LinePlan>()
-        for ((range, end, measured) in frozen) {
-            val expand = options != null && (end < paragraph.length || options.justifyLastLine)
-            val points = if (expand) remaining.takeForLine(range) else emptyList()
-            val fitted = fitSlice(paragraph, range, width, points, measurer, cache, natural = measured)
-                ?: return@map fallback()
-            val plan = if (expand) fitted.withExpandedGaps(paragraph, width) {
-                makeLineLayout(it, paragraph, paint, direction)?.getLineWidth(0)?.toDouble()
-            } ?: fitted else fitted
-            if (range.end > range.start && !preservesOrder(original, plan.displayText(paragraph), plan, end, direction)) {
-                return@map fallback()
-            }
-            lines += plan.copy(
-                sourceRange = SourceRange(origin + range.start, origin + range.end),
-                insertions = plan.insertions.map { it.copy(offset = origin + it.offset) },
-                gaps = plan.gaps.map { (r, extra) -> WordGap(SourceRange(origin + r.start, origin + r.end), extra) }
-            )
-        }
         ParagraphPlan(paragraphRange, lines, useNativeLayout = false)
     }
 }

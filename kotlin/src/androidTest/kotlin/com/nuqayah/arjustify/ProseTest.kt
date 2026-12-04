@@ -127,21 +127,6 @@ class ProseTest {
         assertEquals(text, paragraph.lines.joinToString("") { it.displayText(text).text })
     }
 
-    @Test fun contextualFallbackDrawsSnappedMarkedSpaceRanges() {
-        val text = "ب \u0652بa"
-        val options = ProseOptions(direction = BaseDirection.LTR)
-        val paragraph = justifyArabic(text, 25.0, naskhPaint, options).single()
-        assertFalse("native rewrap would split the marked space", paragraph.useNativeLayout)
-        assertEquals(text, paragraph.lines.joinToString("") { it.displayText(text).text })
-        val markedSpace = paragraph.lines.single { it.sourceRange.start == 1 }
-        assertTrue(markedSpace.sourceRange.end >= 3)
-        val drawn = makeLineLayout(markedSpace, text, naskhPaint, options.direction)!!
-        val space = drawn.text.indexOf(" \u0652")
-        assertTrue("drawn text keeps the space and its mark together", space >= 0)
-        assertEquals(1, drawn.lineCount)
-        assertTrue("marked space keeps its contextual RTL direction", drawn.isRtlCharAt(space))
-    }
-
     @Test fun splitTokenIsNeverElongatedAndSubClusterWidthStillAdvances() {
         val word = "بببببببببب"
         val lines = justifyArabic(word, width(word) * 0.55, paint, ProseOptions(justifyLastLine = true)).single().lines

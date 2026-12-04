@@ -16,8 +16,6 @@ data class LinePlan(
     val residualWidth: Double,
     val gaps: List<WordGap>
 ) {
-    internal var contextualText: String? = null
-
     fun displayText(source: String): DisplayText {
         val text = buildString {
             var start = sourceRange.start
