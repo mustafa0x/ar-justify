@@ -136,13 +136,21 @@ internal fun layoutParagraphs(
         fun displayEnd(end: Int): Int {
             var visible = end
             if (end < paragraph.length) {
-                while (visible > start && paragraph[visible - 1] in " \t") visible--
+                while (visible > start) {
+                    val previous = graphemes.preceding(visible)
+                    if (previous != visible - 1 || paragraph[previous] !in " \t") break
+                    visible = previous
+                }
             }
             return visible
         }
 
         do {
             var end = natural.getLineEnd(natural.getLineForOffset(start))
+            if (!graphemes.isBoundary(end)) {
+                val previous = graphemes.preceding(end)
+                end = if (previous > start) previous else graphemes.following(start)
+            }
             var visibleEnd = displayEnd(end)
             var measured = measurer.lineAdvance(paragraph.substring(start, visibleEnd))
             // Minikin breaks with paragraph context, but the drawing layout shapes the slice alone.

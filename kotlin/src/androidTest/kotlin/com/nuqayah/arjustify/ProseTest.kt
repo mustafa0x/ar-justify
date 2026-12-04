@@ -11,6 +11,9 @@ import org.junit.Test
 
 class ProseTest {
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 32f }
+    private val naskhPaint by lazy {
+        TextPaint(paint).apply { typeface = Typeface.createFromFile("/system/fonts/NotoNaskhArabicUI-Regular.ttf") }
+    }
     private fun width(text: String) = lineMeasurer(paint, BaseDirection.RTL).lineAdvance(text)!!
     private fun drawAdvance(plan: LinePlan, text: String) = makeLineLayout(plan, text, paint)!!.getLineWidth(0).toDouble()
 
@@ -69,9 +72,7 @@ class ProseTest {
     }
 
     @Test fun overwideIsolatedArabicSliceRebreaksAtLastFittingGrapheme() {
-        val naskh = TextPaint(paint).apply {
-            typeface = Typeface.createFromFile("/system/fonts/NotoNaskhArabicUI-Regular.ttf")
-        }
+        val naskh = naskhPaint
         val text = "بببببببببب"
         val target = 60.0
         val paragraph = justifyArabic(text, target, naskh, ProseOptions(justifyLastLine = true)).single()
@@ -85,6 +86,19 @@ class ProseTest {
         val firstEnd = paragraph.lines.first().sourceRange.end
         val longer = lineMeasurer(naskh, BaseDirection.RTL).lineAdvance(text.substring(0, firstEnd + 1))!!
         assertTrue(longer > target)
+    }
+
+    @Test fun softWrapKeepsMarkedSpaceTogether() {
+        val text = "ب \u0651ب"
+        val paragraph = justifyArabic(text, 40.0, naskhPaint).single()
+        assertFalse(paragraph.useNativeLayout)
+        assertTrue(paragraph.lines.size > 1)
+        val boundaries = setOf(0, 1, 3, 4)
+        for (line in paragraph.lines) {
+            assertTrue(line.sourceRange.start in boundaries)
+            assertTrue(line.sourceRange.end in boundaries)
+        }
+        assertEquals(text, paragraph.lines.joinToString("") { it.displayText(text).text })
     }
 
     @Test fun splitTokenIsNeverElongatedAndSubClusterWidthStillAdvances() {

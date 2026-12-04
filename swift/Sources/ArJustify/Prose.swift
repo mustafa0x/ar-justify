@@ -45,7 +45,8 @@ func attributed(_ display: DisplayText, font: CTFont, direction: BaseDirection) 
 }
 
 public func makeLine(_ plan: LinePlan, in source: String, font: CTFont, direction: BaseDirection = .rtl) -> CTLine {
-    CTLineCreateWithAttributedString(attributed(plan.displayText(in: source), font: font, direction: direction))
+    plan.contextualLine ?? CTLineCreateWithAttributedString(
+        attributed(plan.displayText(in: source), font: font, direction: direction))
 }
 
 func advance(_ line: CTLine) -> Double {
@@ -149,8 +150,8 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
         let utf16 = paragraph as NSString
         let typesetter = CTTypesetterCreateWithAttributedString(
             attributed(DisplayText(text: paragraph, gaps: []), font: font, direction: direction))
-        var remaining = (options.map { candidates(paragraph, $0.style) } ?? [])[...]
-        var lines: [LinePlan] = []
+        var frozen: [(range: Range<Int>, next: Int)] = []
+        var snapped = false
         var boundaries = [0]
         for grapheme in paragraph { boundaries.append(boundaries.last! + grapheme.utf16.count) }
         var startBoundary = 0
@@ -166,6 +167,7 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
             }
             if nextBoundary == startBoundary && nextBoundary + 1 < boundaries.count { nextBoundary += 1 }
             let next = boundaries[nextBoundary]
+            snapped = snapped || next != cursor + count
             let nonfinal = next < utf16.length
             var endBoundary = nextBoundary
             while nonfinal && endBoundary > startBoundary {
@@ -173,9 +175,20 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
                 guard boundaries[endBoundary] == last + 1 && [0x20, 0x09].contains(utf16.character(at: last)) else { break }
                 endBoundary -= 1
             }
-            let end = boundaries[endBoundary]
-            let range = cursor..<end
-            let expand = options.map { nonfinal || $0.justifyLastLine } ?? false
+            frozen.append((cursor..<boundaries[endBoundary], next))
+            startBoundary = nextBoundary
+        } while startBoundary < boundaries.count - 1
+
+        let origin = paragraphRange.lowerBound
+        func contextualLine(_ range: Range<Int>) -> CTLine {
+            CTTypesetterCreateLine(typesetter, CFRange(location: range.lowerBound, length: range.count))
+        }
+        var remaining = (options.map { candidates(paragraph, $0.style) } ?? [])[...]
+        var lines: [LinePlan] = []
+        for (range, next) in frozen {
+            let cursor = range.lowerBound
+            let end = range.upperBound
+            let expand = options.map { next < utf16.length || $0.justifyLastLine } ?? false
             let points = expand ? candidatesForLine(&remaining, range) : []
             var plan = fitSlice(paragraph, range: range, width: width, candidates: points,
                                 measurer: measurer, cache: &cache, verify: measurer.wordAdvance)
@@ -203,23 +216,29 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
                 }
             }
             if !range.isEmpty {
-                let original = CTTypesetterCreateLine(typesetter, CFRange(location: cursor, length: next - cursor))
+                let original = contextualLine(cursor..<next)
                 let isolated = makeLine(plan, in: paragraph, font: font, direction: direction)
                 let isolationOverflows = advance(isolated) > width + 0.001 &&
-                    advance(end == next ? original : CTTypesetterCreateLine(
-                        typesetter, CFRange(location: cursor, length: range.count))) <= width + 0.001
+                    advance(end == next ? original : contextualLine(range)) <= width + 0.001
                 if isolationOverflows || !preservesOrder(original, isolated: isolated, plan: plan) {
-                    return ParagraphPlan(sourceRange: paragraphRange, lines: [], useNativeLayout: true)
+                    if !snapped { return ParagraphPlan(sourceRange: paragraphRange, lines: [], useNativeLayout: true) }
+                    // Letting a frame wrap again would lose the grapheme-safe ranges.
+                    let contextual = frozen.map { slice in
+                        let range = slice.range
+                        let line = range.isEmpty ? nil : contextualLine(range)
+                        return LinePlan(sourceRange: (origin + range.lowerBound)..<(origin + range.upperBound),
+                                        insertions: [], residualWidth: max(0, width - (line.map(advance) ?? 0)),
+                                        gaps: [], contextualLine: line)
+                    }
+                    return ParagraphPlan(sourceRange: paragraphRange, lines: contextual, useNativeLayout: false)
                 }
             }
-            let origin = paragraphRange.lowerBound
             lines.append(LinePlan(sourceRange: (origin + cursor)..<(origin + end),
                                   insertions: plan.insertions.map { Insertion(offset: origin + $0.offset, count: $0.count) },
                                   residualWidth: plan.residualWidth,
                                   gaps: plan.gaps.map { WordGap(range: (origin + $0.range.lowerBound)..<(origin + $0.range.upperBound),
                                                                extraAdvance: $0.extraAdvance) }))
-            startBoundary = nextBoundary
-        } while startBoundary < boundaries.count - 1
+        }
         return ParagraphPlan(sourceRange: paragraphRange, lines: lines, useNativeLayout: false)
     }
 }

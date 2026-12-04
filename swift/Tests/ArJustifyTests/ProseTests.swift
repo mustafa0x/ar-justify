@@ -86,6 +86,19 @@ final class ProseTests: XCTestCase {
         XCTAssertEqual(paragraph.lines.map { $0.displayText(in: text).text }.joined(), text)
     }
 
+    func testContextualFallbackDrawsSnappedMarkedSpaceRanges() {
+        let text = "ب \u{0651}ب"
+        let paragraph = justifyArabic(text: text, width: 25, font: font, options: ProseOptions(direction: .ltr))[0]
+        XCTAssertFalse(paragraph.useNativeLayout)
+        XCTAssertEqual(paragraph.lines.map(\.sourceRange), [0..<1, 1..<4])
+        XCTAssertEqual(paragraph.lines.map { $0.displayText(in: text).text }.joined(), text)
+        for plan in paragraph.lines {
+            let drawnRange = CTLineGetStringRange(makeLine(plan, in: text, font: font, direction: .ltr))
+            XCTAssertEqual(drawnRange.location, plan.sourceRange.lowerBound)
+            XCTAssertEqual(drawnRange.length, plan.sourceRange.count)
+        }
+    }
+
     func testFallsBackWhenIsolationMakesAFittingArabicLineOverflow() {
         let text = "بببببببببب"
         let paragraph = justifyArabic(text: text, width: 44, font: font)[0]

@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 
 public struct LineMeasurer {
@@ -30,6 +31,7 @@ public struct LinePlan {
     public let insertions: [Insertion]
     public let residualWidth: Double
     public let gaps: [WordGap]
+    var contextualLine: CTLine? = nil
 
     public func displayText(in source: String) -> DisplayText {
         let source = source as NSString
