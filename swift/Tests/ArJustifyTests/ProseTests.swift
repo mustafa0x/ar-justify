@@ -61,7 +61,19 @@ final class ProseTests: XCTestCase {
         XCTAssertTrue(unsafe.lines.isEmpty)
     }
 
-    func testJoiningFontShapesWithinBudgetAndDraws() throws {
+    func testRejectsTatweelNextToAFallbackJoiningLetterOutsideBasicArabic() throws {
+        let text = "س\u{0870}"
+        let proposed = CTLineCreateWithAttributedString(attributed(
+            DisplayText(text: "سـ\u{0870}", gaps: []), font: font, direction: .rtl))
+        let fonts = (CTLineGetGlyphRuns(proposed) as! [CTRun]).map { run in
+            let face = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName]! as! CTFont
+            return CTFontCopyPostScriptName(face) as String
+        }
+        try XCTSkipUnless(Set(fonts).count > 1, "The installed Arabic font covers both joining letters")
+        XCTAssertEqual(fitLine(text: text, width: 180, font: font).displayText(in: text).text, text)
+    }
+
+    func testKashidaLineStaysWithinBudgetAndDraws() throws {
         let text = "بسم"
         let plan = fitLine(text: text, width: 60, font: font)
         XCTAssertFalse(plan.insertions.isEmpty)

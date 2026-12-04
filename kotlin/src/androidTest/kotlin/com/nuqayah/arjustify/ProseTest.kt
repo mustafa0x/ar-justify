@@ -86,7 +86,7 @@ class ProseTest {
         assertTrue(unsafe.lines.isEmpty())
     }
 
-    @Test fun joiningFontShapesWithinBudgetAndDraws() {
+    @Test fun kashidaLineStaysWithinBudgetAndDraws() {
         val text = "بسم"
         val target = width(text) + 25
         val plan = fitLine(text, target, paint)

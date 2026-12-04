@@ -31,7 +31,7 @@ private struct Grapheme {
     var joins: Bool { (1...4).contains(type) }
 }
 
-private func joiningInfo(_ scalar: Unicode.Scalar) -> (type: Int, group: Int) {
+func joiningInfo(_ scalar: Unicode.Scalar) -> (type: Int, group: Int) {
     let code = Int(scalar.value)
     var low = 0
     var high = joiningRanges.count / 4

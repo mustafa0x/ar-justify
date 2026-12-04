@@ -58,30 +58,34 @@ func lineMeasurer(font: CTFont, direction: BaseDirection) -> LineMeasurer {
     }
     return LineMeasurer(lineAdvance: { advance(line($0)) }, wordAdvance: { text in
         let result = line(text)
-        // A fallback run supplying an isolated tatweel is not contextual elongation.
-        let chars = Array(text.utf16)
-        let runs = CTLineGetGlyphRuns(result) as! [CTRun]
-        func runFont(_ run: CTRun) -> CTFont {
-            (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName]! as! CTFont
+        guard text.unicodeScalars.contains("ـ") else { return advance(result) }
+
+        var offset = 0
+        let neighbors = text.unicodeScalars.compactMap { scalar -> (offset: Int, type: Int, tatweel: Bool)? in
+            let start = offset
+            offset += scalar.utf16.count
+            let type = joiningInfo(scalar).type
+            // Marks and invisible joiners do not supply the font of the joining letter.
+            if type == 5 || scalar.value == 0x200D { return nil }
+            return (start, type, scalar.value == 0x0640)
         }
-        for run in runs {
-            let range = CTRunGetStringRange(run)
-            for i in range.location..<(range.location + range.length) where chars[i] == 0x0640 {
-                let font = runFont(run)
-                var tatweel: UniChar = 0x0640
-                var glyph: CGGlyph = 0
-                guard CTFontGetGlyphsForCharacters(font, &tatweel, &glyph, 1) else { return nil }
-                if (i == range.location && i > 0 && chars[i - 1] != 0x0020)
-                    || (i == range.location + range.length - 1 && i + 1 < chars.count && chars[i + 1] != 0x0020) {
-                    for neighbor in runs {
-                        let r = CTRunGetStringRange(neighbor)
-                        for index in [i - 1, i + 1] where (r.location..<(r.location + r.length)).contains(index) {
-                            // Only compare Arabic neighbors, not punctuation or Latin runs.
-                            if (0x0600...0x06FF).contains(chars[index]) && !CFEqual(font, runFont(neighbor)) { return nil }
-                        }
-                    }
-                }
-            }
+        let fonts = (CTLineGetGlyphRuns(result) as! [CTRun]).map { run in
+            let r = CTRunGetStringRange(run)
+            let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName]! as! CTFont
+            return (range: r.location..<(r.location + r.length), font: font)
+        }
+        func font(at offset: Int) -> CTFont? {
+            fonts.first { $0.range.contains(offset) }?.font
+        }
+        for (i, scalar) in neighbors.enumerated() where scalar.tatweel {
+            var tatweel: UniChar = 0x0640
+            var glyph: CGGlyph = 0
+            guard let face = font(at: scalar.offset),
+                  CTFontGetGlyphsForCharacters(face, &tatweel, &glyph, 1) else { return nil }
+            if i > 0, (2...4).contains(neighbors[i - 1].type),
+               let before = font(at: neighbors[i - 1].offset), !CFEqual(face, before) { return nil }
+            if i + 1 < neighbors.count, [1, 3, 4].contains(neighbors[i + 1].type),
+               let after = font(at: neighbors[i + 1].offset), !CFEqual(face, after) { return nil }
         }
         return advance(result)
     })
