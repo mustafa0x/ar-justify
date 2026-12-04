@@ -3,10 +3,20 @@ import XCTest
 @testable import ArJustify
 
 private struct Fixtures: Decodable {
+    struct PointRecord: Decodable {
+        let offset: Int
+        let priority: Int
+    }
+
+    struct InsertionRecord: Decodable {
+        let offset: Int
+        let count: Int
+    }
+
     struct Candidates: Decodable {
         let style: String
         let text: String
-        let points: [Point]
+        let points: [PointRecord]
     }
 
     struct Allocation: Decodable {
@@ -19,7 +29,7 @@ private struct Fixtures: Decodable {
         let natural: Double
         let target: Double
         let points: [Entry]
-        let insertions: [Insertion]
+        let insertions: [InsertionRecord]
     }
 
     struct Fitting: Decodable {
@@ -27,7 +37,7 @@ private struct Fixtures: Decodable {
             let text: String
             let display: String
             let residual: Double
-            let insertions: [Insertion]
+            let insertions: [InsertionRecord]
         }
         let style: String
         let target: Double
@@ -53,7 +63,7 @@ final class ParityTests: XCTestCase {
 
     func testSharedCandidates() throws {
         for row in try Fixtures.load().candidates {
-            XCTAssertEqual(kashidaPoints(row.text, styles[row.style]!), row.points, "\(row.style): \(row.text)")
+            XCTAssertEqual(kashidaPoints(row.text, styles[row.style]!), row.points.map { Point(offset: $0.offset, priority: $0.priority) }, "\(row.style): \(row.text)")
         }
     }
 
@@ -62,7 +72,7 @@ final class ParityTests: XCTestCase {
             let widths = Dictionary(uniqueKeysWithValues: row.points.map { ($0.offset, $0.widths) })
             let points = row.points.map { Point(offset: $0.offset, priority: $0.priority) }
             let result = allocate(points, natural: row.natural, target: row.target) { widths[$0.offset]![$1] }
-            XCTAssertEqual(result, row.insertions, row.name)
+            XCTAssertEqual(result, row.insertions.map { Insertion(offset: $0.offset, count: $0.count) }, row.name)
         }
     }
 
@@ -80,7 +90,7 @@ final class ParityTests: XCTestCase {
         for line in row.lines {
             let result = fitLine(text: line.text, width: row.target, measurer: measurer, style: styles[row.style]!)
             XCTAssertEqual(result.displayText(in: line.text).text, line.display)
-            XCTAssertEqual(result.insertions, line.insertions)
+            XCTAssertEqual(result.insertions, line.insertions.map { Insertion(offset: $0.offset, count: $0.count) })
             XCTAssertEqual(result.residualWidth, line.residual)
         }
         XCTAssertTrue(measured.contains("بـببـط  لا"))

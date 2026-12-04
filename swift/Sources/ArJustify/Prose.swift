@@ -128,11 +128,11 @@ func preservesOrder(_ original: CTLine, isolated: CTLine, plan: LinePlan) -> Boo
 
 public func justifyArabic(text: String, width: Double, font: CTFont,
                           options: ProseOptions = ProseOptions()) -> [ParagraphPlan] {
-    layoutParagraphs(text: text, width: width, font: font, options: options, justify: true)
+    layoutParagraphs(text: text, width: width, font: font, options: options)
 }
 
 func layoutParagraphs(text: String, width: Double, font: CTFont,
-                      options: ProseOptions, justify: Bool) -> [ParagraphPlan] {
+                      options: ProseOptions?) -> [ParagraphPlan] {
     let source = text as NSString
     var start = 0
     var ranges: [Range<Int>] = []
@@ -141,14 +141,15 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
         start = NSMaxRange(separator.range)
     }
     ranges.append(start..<source.length)
-    let measurer = lineMeasurer(font: font, direction: options.direction)
+    let direction = options?.direction ?? .rtl
+    let measurer = lineMeasurer(font: font, direction: direction)
     var cache: [[UInt16]: Double?] = [:]
     return ranges.map { paragraphRange in
         let paragraph = source.slice(paragraphRange)
         let utf16 = paragraph as NSString
         let typesetter = CTTypesetterCreateWithAttributedString(
-            attributed(DisplayText(text: paragraph, gaps: []), font: font, direction: options.direction))
-        var remaining = (justify ? candidates(paragraph, options.style) : [])[...]
+            attributed(DisplayText(text: paragraph, gaps: []), font: font, direction: direction))
+        var remaining = (options.map { candidates(paragraph, $0.style) } ?? [])[...]
         var lines: [LinePlan] = []
         var cursor = 0
         repeat {
@@ -164,7 +165,7 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
                 while end > cursor && [0x20, 0x09].contains(utf16.character(at: end - 1)) { end -= 1 }
             }
             let range = cursor..<end
-            let expand = justify && (nonfinal || options.justifyLastLine)
+            let expand = options.map { nonfinal || $0.justifyLastLine } ?? false
             let points = expand ? candidatesForLine(&remaining, range) : []
             var plan = fitSlice(paragraph, range: range, width: width, candidates: points,
                                 measurer: measurer, cache: &cache, verify: measurer.wordAdvance)
@@ -175,7 +176,7 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
                     let spaced = LinePlan(sourceRange: range, insertions: plan.insertions, residualWidth: 0, gaps: gaps.map {
                         WordGap(range: $0.range.location..<NSMaxRange($0.range), extraAdvance: extra)
                     })
-                    let measured = advance(makeLine(spaced, in: paragraph, font: font, direction: options.direction))
+                    let measured = advance(makeLine(spaced, in: paragraph, font: font, direction: direction))
                     if abs(measured - width) < 0.001 {
                         plan = LinePlan(sourceRange: range, insertions: plan.insertions,
                                         residualWidth: max(0, width - measured), gaps: spaced.gaps)
@@ -184,7 +185,7 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
             }
             if !range.isEmpty {
                 let original = CTTypesetterCreateLine(typesetter, CFRange(location: cursor, length: count))
-                let isolated = makeLine(plan, in: paragraph, font: font, direction: options.direction)
+                let isolated = makeLine(plan, in: paragraph, font: font, direction: direction)
                 if !preservesOrder(original, isolated: isolated, plan: plan) {
                     return ParagraphPlan(sourceRange: paragraphRange, lines: [], useNativeLayout: true)
                 }

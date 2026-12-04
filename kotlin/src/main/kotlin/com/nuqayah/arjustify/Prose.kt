@@ -105,10 +105,10 @@ internal fun preservesOrder(
 }
 
 fun justifyArabic(text: String, widthPx: Double, paint: TextPaint, options: ProseOptions = ProseOptions()): List<ParagraphPlan> =
-    layoutParagraphs(text, widthPx, paint, options, justify = true)
+    layoutParagraphs(text, widthPx, paint, options)
 
 internal fun layoutParagraphs(
-    text: String, width: Double, paint: TextPaint, options: ProseOptions, justify: Boolean
+    text: String, width: Double, paint: TextPaint, options: ProseOptions?
 ): List<ParagraphPlan> {
     val ranges = buildList {
         var start = 0
@@ -118,14 +118,15 @@ internal fun layoutParagraphs(
         }
         add(SourceRange(start, text.length))
     }
-    val measurer = lineMeasurer(paint, options.direction)
+    val direction = options?.direction ?: BaseDirection.RTL
+    val measurer = lineMeasurer(paint, direction)
     val cache = mutableMapOf<String, Double?>()
     return ranges.map { paragraphRange ->
         val origin = paragraphRange.start
         val paragraph = text.substring(origin, paragraphRange.end)
-        val natural = layout(paragraph, paint, floor(width).toInt().coerceAtLeast(0), options.direction)
-        val original = bidi(paragraph, options.direction)
-        val remaining = (if (justify && options.enableKashidas) candidates(paragraph, options.style) else emptyList()).listIterator()
+        val natural = layout(paragraph, paint, floor(width).toInt().coerceAtLeast(0), direction)
+        val original = bidi(paragraph, direction)
+        val remaining = (if (options?.enableKashidas == true) candidates(paragraph, options.style) else emptyList()).listIterator()
         val lines = mutableListOf<LinePlan>()
         for (i in 0 until natural.lineCount) {
             val start = natural.getLineStart(i)
@@ -136,17 +137,17 @@ internal fun layoutParagraphs(
                 while (visibleEnd > start && paragraph[visibleEnd - 1] in " \t") visibleEnd--
             }
             val range = SourceRange(start, visibleEnd)
-            val expand = justify && (nonfinal || options.justifyLastLine)
+            val expand = options != null && (nonfinal || options.justifyLastLine)
             val points = if (expand) remaining.takeForLine(range) else emptyList()
             var plan = fitSlice(paragraph, range, width, points, measurer, cache)
                 ?: return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
             if (expand) plan.withExpandedGaps(paragraph)?.let { spaced ->
-                val advance = makeLineLayout(spaced, paragraph, paint, options.direction)?.getLineWidth(0)?.toDouble()
+                val advance = makeLineLayout(spaced, paragraph, paint, direction)?.getLineWidth(0)?.toDouble()
                 if (advance != null && width - advance in 0.0..1.0) {
                     plan = spaced.copy(residualWidth = width - advance)
                 }
             }
-            if (visibleEnd > start && !preservesOrder(original, plan.displayText(paragraph), plan, end, options.direction)) {
+            if (visibleEnd > start && !preservesOrder(original, plan.displayText(paragraph), plan, end, direction)) {
                 return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
             }
             lines += plan.copy(

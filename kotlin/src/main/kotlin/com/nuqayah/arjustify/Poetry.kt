@@ -51,7 +51,7 @@ fun layoutArabicPoem(
     }
 
     fun stacked(text: String, alignment: RtlEdge) = HalfLayout(
-        alignment, layoutParagraphs(text, widthPx, paint, ProseOptions(), justify = false)
+        alignment, layoutParagraphs(text, widthPx, paint, options = null)
     )
     return PoemLayout(PoemMode.STACKED, null, null, verses.map { (sadr, ajz) ->
         VerseLayout(stacked(sadr, RtlEdge.START), stacked(ajz, RtlEdge.END))

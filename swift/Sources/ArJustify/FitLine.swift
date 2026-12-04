@@ -10,7 +10,7 @@ public struct LineMeasurer {
     }
 }
 
-public struct Insertion: Equatable, Decodable {
+public struct Insertion: Equatable {
     public let offset: Int
     public let count: Int
 }

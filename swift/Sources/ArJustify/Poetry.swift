@@ -79,7 +79,7 @@ public func layoutArabicPoem(verses: [Verse], width: Double, font: CTFont,
 
     func stacked(_ text: String, alignment: RTLEdge) -> HalfLayout {
         HalfLayout(alignment: alignment, paragraphs: layoutParagraphs(
-            text: text, width: width, font: font, options: ProseOptions(), justify: false))
+            text: text, width: width, font: font, options: nil))
     }
     return PoemLayout(mode: .stacked, columnWidth: nil, gutterWidth: nil, verses: verses.map {
         VerseLayout(sadr: stacked($0.sadr, alignment: .start), ajz: stacked($0.ajz, alignment: .end))

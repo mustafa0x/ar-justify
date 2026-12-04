@@ -434,11 +434,9 @@ export function justifyArabic(element, options) {
 
         const widths = measureTexts(element, styles, eligible);
         const counts = new Map();
-        const lines = justifyLastLine
-          ? natural.lines
-          : natural.lines.slice(0, -1);
 
-        for (const line of lines) {
+        for (const line of natural.lines) {
+          if (!line.candidates.length) continue;
           const width =
             styles.direction === "rtl"
               ? edges.right - line.left

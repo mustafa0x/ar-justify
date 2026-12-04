@@ -2,7 +2,7 @@ public enum Style: Int {
     case simple, naskh, nastaliq
 }
 
-struct Point: Equatable, Decodable {
+struct Point: Equatable {
     let offset: Int
     let priority: Int
 }
