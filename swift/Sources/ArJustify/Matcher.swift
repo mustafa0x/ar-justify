@@ -8,16 +8,12 @@ struct Point: Equatable, Decodable {
 }
 
 struct Rule {
-    let minLength: Int
-    let maxLength: Int
     let floor: Int
     let edges: Int
     let tokens: [[Int]]
     let weights: [Int]
 
-    init(_ minLength: Int, _ maxLength: Int, _ floor: Int, _ edges: Int, _ tokens: [[Int]], _ weights: [Int]) {
-        self.minLength = minLength
-        self.maxLength = maxLength
+    init(_ floor: Int, _ edges: Int, _ tokens: [[Int]], _ weights: [Int]) {
         self.floor = floor
         self.edges = edges
         self.tokens = tokens
@@ -98,7 +94,7 @@ func kashidaPoints(_ text: String, _ style: Style) -> [Point] {
 
 private func resolveRun(_ graphemes: [Grapheme], _ run: [Int], _ rules: [Rule]) -> [Point] {
     var priorities = [Int](repeating: -1, count: run.count - 1)
-    for rule in rules where (rule.minLength...rule.maxLength).contains(run.count) {
+    for rule in rules {
         let lastStart = run.count - rule.tokens.count
         if lastStart < 0 { continue }
         for start in 0...lastStart {

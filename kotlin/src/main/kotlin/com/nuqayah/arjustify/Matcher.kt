@@ -9,7 +9,7 @@ enum class Style { SIMPLE, NASKH, NASTALIQ }
 internal data class Point(val offset: Int, val priority: Int)
 
 internal class Rule(
-    val minLength: Int, val maxLength: Int, val floor: Int, val edges: Int,
+    val floor: Int, val edges: Int,
     val tokens: Array<IntArray>, val weights: IntArray
 )
 
@@ -107,7 +107,6 @@ internal fun kashidaPoints(text: String, style: Style): List<Point> {
 private fun resolveRun(graphemes: List<Grapheme>, run: List<Int>, rules: Array<Rule>): List<Point> {
     val priorities = IntArray(run.size - 1) { -1 }
     for (rule in rules) {
-        if (run.size !in rule.minLength..rule.maxLength) continue
         val lastStart = run.size - rule.tokens.size
         for (start in 0..lastStart) {
             if (rule.edges and 1 != 0 && start != 0) continue
