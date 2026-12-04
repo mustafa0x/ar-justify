@@ -1,0 +1,104 @@
+package org.nuqayah.arjustify
+
+class LineMeasurer(
+    val lineAdvance: (String) -> Double?,
+    val wordAdvance: (String) -> Double?
+)
+
+data class SourceRange(val start: Int, val end: Int)
+data class Insertion(val offset: Int, val count: Int)
+data class WordGap(val range: SourceRange, val extraAdvance: Double)
+data class DisplayText(val text: String, val gaps: List<WordGap>)
+
+data class LinePlan(
+    val sourceRange: SourceRange,
+    val insertions: List<Insertion>,
+    val residualWidth: Double,
+    val gaps: List<WordGap>
+) {
+    fun displayText(source: String): DisplayText {
+        val text = buildString {
+            var start = sourceRange.start
+            for ((offset, count) in insertions) {
+                append(source, start, offset)
+                append("ـ".repeat(count))
+                start = offset
+            }
+            append(source, start, sourceRange.end)
+        }
+        fun translated(offset: Int) = offset - sourceRange.start +
+            insertions.asSequence().takeWhile { it.offset <= offset }.sumOf { it.count }
+        return DisplayText(text, gaps.map { (range, extra) ->
+            WordGap(SourceRange(translated(range.start), translated(range.end)), extra)
+        })
+    }
+}
+
+internal data class Candidate(val point: Point, val token: SourceRange)
+
+// ECMAScript whitespace, not the platform's whitespace class.
+private val tokens = Regex("""[^\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+""")
+
+internal fun candidates(text: String, style: Style): List<Candidate> {
+    val ranges = tokens.findAll(text).map { SourceRange(it.range.first, it.range.last + 1) }.toList()
+    var i = 0
+    return kashidaPoints(text, style).mapNotNull { point ->
+        while (i < ranges.size && ranges[i].end <= point.offset) i++
+        ranges.getOrNull(i)?.takeIf { it.start < point.offset }?.let { Candidate(point, it) }
+    }
+}
+
+internal fun allocate(
+    points: List<Point>, natural: Double, target: Double, advance: (Point, Int) -> Double?
+): List<Insertion> {
+    val ordered = points.sortedWith(compareByDescending<Point> { it.priority }.thenByDescending { it.offset })
+    var width = natural
+    val counts = mutableMapOf<Int, Int>()
+    for (round in 1..6) {
+        for (point in ordered) {
+            if ((counts[point.offset] ?: 0) != round - 1) continue
+            val before = advance(point, round - 1) ?: continue
+            val after = advance(point, round) ?: continue
+            val added = after - before
+            if (added > 0 && width + added <= target - 0.5) {
+                width += added
+                counts[point.offset] = round
+            }
+        }
+    }
+    return counts.entries.sortedBy { it.key }.map { Insertion(it.key, it.value) }
+}
+
+internal fun fitSlice(
+    text: String, range: SourceRange, width: Double, candidates: List<Candidate>,
+    measurer: LineMeasurer, cache: MutableMap<String, Double?>
+): LinePlan {
+    val slice = text.substring(range.start, range.end)
+    val natural = measurer.lineAdvance(slice)?.takeIf { it.isFinite() }
+        ?: return LinePlan(range, emptyList(), 0.0, emptyList())
+    val unchanged = LinePlan(range, emptyList(), maxOf(0.0, width - natural), emptyList())
+    if (natural >= width) return unchanged
+
+    val words = mutableMapOf<Int, Pair<String, String>>()
+    val points = candidates.mapNotNull { (point, token) ->
+        if (token.start < range.start || token.end > range.end) null else {
+            words[point.offset] = text.substring(token.start, point.offset) to text.substring(point.offset, token.end)
+            point
+        }
+    }
+    val insertions = allocate(points, natural, width) { point, count ->
+        val (before, after) = words.getValue(point.offset)
+        val variant = before + "ـ".repeat(count) + after
+        if (!cache.containsKey(variant)) cache[variant] = measurer.wordAdvance(variant)
+        cache[variant]
+    }
+    if (insertions.isEmpty()) return unchanged
+
+    val proposed = unchanged.copy(insertions = insertions)
+    val verified = measurer.lineAdvance(proposed.displayText(text).text)
+    if (verified == null || !(verified > natural && verified <= width)) return unchanged
+    return proposed.copy(residualWidth = width - verified)
+}
+
+fun fitLine(text: String, widthPx: Double, measurer: LineMeasurer, style: Style = Style.SIMPLE): LinePlan =
+    fitSlice(text, SourceRange(0, text.length), widthPx, candidates(text, style), measurer, mutableMapOf())
