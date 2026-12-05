@@ -797,9 +797,10 @@ export function layoutArabicPoem(poem, options) {
   };
   poems.set(poem, record);
   record.syncObserver();
+  const wasConnected = poem.isConnected;
   refresh(true);
   const fonts = poem.ownerDocument.fonts;
-  if (fonts && fonts.status !== "loaded") {
+  if (fonts && (!wasConnected || fonts.status !== "loaded")) {
     fonts.ready.then(() => scheduleRefresh(true));
   }
   return controller;
