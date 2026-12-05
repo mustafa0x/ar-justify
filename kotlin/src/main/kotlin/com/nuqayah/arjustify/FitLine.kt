@@ -96,20 +96,28 @@ internal fun LinePlan.withExpandedGaps(source: String, target: Double, measure: 
 internal fun allocate(
     points: List<Point>, natural: Double, target: Double, advance: (Point, Int) -> Double?
 ): List<Insertion> {
-    val ordered = points.sortedWith(compareByDescending<Point> { it.priority }.thenByDescending { it.offset })
+    val limit = target - 0.5
+    if (points.isEmpty() || natural >= limit) return emptyList()
+    var active = points
+        .sortedWith(compareByDescending<Point> { it.priority }.thenByDescending { it.offset })
+        .map { it to null as Double? }
     var width = natural
     val counts = mutableMapOf<Int, Int>()
     for (round in 1..6) {
-        for (point in ordered) {
-            if ((counts[point.offset] ?: 0) != round - 1) continue
-            val before = advance(point, round - 1) ?: continue
+        val next = mutableListOf<Pair<Point, Double?>>()
+        for ((point, previous) in active) {
+            val before = previous ?: advance(point, round - 1) ?: continue
             val after = advance(point, round) ?: continue
             val added = after - before
-            if (added > 0 && width + added <= target - 0.5) {
+            if (added > 0 && width + added <= limit) {
                 width += added
                 counts[point.offset] = round
+                next += point to after
+                if (width >= limit) break
             }
         }
+        if (next.isEmpty() || width >= limit) break
+        active = next
     }
     return counts.entries.sortedBy { it.key }.map { Insertion(it.key, it.value) }
 }
@@ -121,7 +129,7 @@ internal fun fitSlice(
 ): LinePlan? {
     if (natural == null || !natural.isFinite()) return null
     val unchanged = LinePlan(range, emptyList(), maxOf(0.0, width - natural), emptyList())
-    if (natural >= width) return unchanged
+    if (candidates.isEmpty() || natural >= width - 0.5) return unchanged
 
     val words = mutableMapOf<Int, Pair<String, String>>()
     val points = candidates.map { (point, token) ->

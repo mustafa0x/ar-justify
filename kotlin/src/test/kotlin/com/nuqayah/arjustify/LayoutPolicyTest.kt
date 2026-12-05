@@ -69,4 +69,19 @@ class LayoutPolicyTest {
         assertNull(pairedColumnWidth(listOf(12.0, null), 70.0, 10.5, 4.0))
         assertNull(pairedColumnWidth(emptyList(), 70.0, 10.5, 4.0))
     }
+
+    @Test fun allocateStopsEarlyOnceBudgetIsExhaustedOrNothingGrows() {
+        val points = listOf(Point(1, 9), Point(3, 4))
+        var calls = 0
+        assertTrue(allocate(points, 20.0, 20.4) { _, _ -> calls++; 10.0 }.isEmpty())
+        assertEquals(0, calls)
+
+        val measured = mutableListOf<Pair<Int, Int>>()
+        val exact = allocate(points, 10.0, 12.5) { point, count ->
+            measured += point.offset to count
+            5.0 + count * 2.0
+        }
+        assertEquals(listOf(Insertion(1, 1)), exact)
+        assertEquals(2, measured.size)
+    }
 }

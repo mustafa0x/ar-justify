@@ -87,20 +87,28 @@ func candidatesForLine(_ remaining: inout ArraySlice<Candidate>, _ range: Range<
 
 func allocate(_ points: [Point], natural: Double, target: Double,
               advance: (Point, Int) -> Double?) -> [Insertion] {
-    let ordered = points.sorted {
+    let limit = target - 0.5
+    if points.isEmpty || natural >= limit { return [] }
+    var active: [(point: Point, width: Double?)] = points.sorted {
         $0.priority == $1.priority ? $0.offset > $1.offset : $0.priority > $1.priority
-    }
+    }.map { ($0, nil) }
     var width = natural
     var counts: [Int: Int] = [:]
     for round in 1...6 {
-        for point in ordered where counts[point.offset, default: 0] == round - 1 {
-            guard let before = advance(point, round - 1), let after = advance(point, round) else { continue }
+        var next: [(point: Point, width: Double?)] = []
+        for entry in active {
+            guard let before = entry.width ?? advance(entry.point, round - 1),
+                  let after = advance(entry.point, round) else { continue }
             let added = after - before
-            if added > 0 && width + added <= target - 0.5 {
+            if added > 0 && width + added <= limit {
                 width += added
-                counts[point.offset] = round
+                counts[entry.point.offset] = round
+                next.append((entry.point, after))
+                if width >= limit { break }
             }
         }
+        if next.isEmpty || width >= limit { break }
+        active = next
     }
     return counts.keys.sorted().map { Insertion(offset: $0, count: counts[$0]!) }
 }
@@ -114,7 +122,7 @@ func fitSlice(_ text: String, range: Range<Int>, width: Double, candidates: [Can
         return LinePlan(sourceRange: range, insertions: [], residualWidth: 0, gaps: [])
     }
     let unchanged = LinePlan(sourceRange: range, insertions: [], residualWidth: max(0, width - natural), gaps: [])
-    if natural >= width { return unchanged }
+    if candidates.isEmpty || natural >= width - 0.5 { return unchanged }
 
     var words: [Int: (String, String)] = [:]
     let points = candidates.map { candidate in

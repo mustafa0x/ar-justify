@@ -96,4 +96,19 @@ final class ParityTests: XCTestCase {
         XCTAssertTrue(measured.contains("بـببـط  لا"))
         XCTAssertEqual(wordMeasurements["بببط"], 1)
     }
+
+    func testAllocateStopsEarlyOnceBudgetIsExhaustedOrNothingGrows() {
+        let points = [Point(offset: 1, priority: 9), Point(offset: 3, priority: 4)]
+        var calls = 0
+        XCTAssertTrue(allocate(points, natural: 20, target: 20.4) { _, _ in calls += 1; return 10 }.isEmpty)
+        XCTAssertEqual(calls, 0)
+
+        var measured: [(Int, Int)] = []
+        let exact = allocate(points, natural: 10, target: 12.5) { point, count in
+            measured.append((point.offset, count))
+            return Double(5 + count * 2)
+        }
+        XCTAssertEqual(exact, [Insertion(offset: 1, count: 1)])
+        XCTAssertEqual(measured.count, 2) // Only point 1 (count 0 and 1); point 3 is skipped once width == target - 0.5.
+    }
 }
