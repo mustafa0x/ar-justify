@@ -14,6 +14,15 @@
     width: 700px;
     font: 24px "Geeza Pro", Arial, serif;
   }
+  .interactive-poem {
+    width: 700px;
+    font: 24px "Geeza Pro", Arial, serif;
+  }
+  .interactive-poem [data-sadr] [data-ar-justify-kashida]::before,
+  .interactive-poem [data-sadr]:has([data-ar-justify-kashida]) ~ [data-ajz] [data-ar-justify-kashida]::before {
+    display: inline-block;
+    width: 600px;
+  }
 </style>
 <div id="stage"></div>
 <output>NOT RUN</output>
@@ -136,6 +145,57 @@
       "live-range-preserved",
       connectedDuring && textDuring === "سم ال" && preservedAfter,
       `connectedDuring=${connectedDuring} textDuring=${JSON.stringify(textDuring)} start=${range.startContainer.nodeName}:${range.startOffset} end=${range.endContainer.nodeName}:${range.endOffset}`,
+    );
+  }
+
+  // 5a. Interactive poetry rollback: sadr rollback must not cause dependent ajz to roll back.
+  {
+    const poem = document.createElement("div");
+    poem.className = "interactive-poem";
+    poem.setAttribute("data-ar-poem", "");
+    poem.setAttribute("dir", "rtl");
+    poem.innerHTML =
+      "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم الله الرحمن الرحيم</span></div>";
+    stage.replaceChildren(poem);
+    const sadr = poem.querySelector("[data-sadr]");
+    const ajz = poem.querySelector("[data-ajz]");
+    const ctrl = layoutArabicPoem(poem, { observe: false });
+    const sadrMarkers = sadr.querySelectorAll("[data-ar-justify-kashida]").length;
+    const ajzMarkers = ajz.querySelectorAll("[data-ar-justify-kashida]").length;
+    check(
+      "poem-interactive-rollback",
+      ctrl.layout === "paired" && sadrMarkers === 0 && ajzMarkers > 0,
+      `layout=${ctrl.layout} sadrMarkers=${sadrMarkers} ajzMarkers=${ajzMarkers}`,
+    );
+    ctrl.destroy();
+  }
+
+  // 5b. Shared justifyArabic(half) controller must be destroyed when poem controller is destroyed.
+  {
+    const poem = document.createElement("div");
+    poem.className = "loaded-poem";
+    poem.setAttribute("data-ar-poem", "");
+    poem.setAttribute("dir", "rtl");
+    poem.innerHTML =
+      "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم بسم بسم</span></div>";
+    stage.replaceChildren(poem);
+    const sadr = poem.querySelector("[data-sadr]");
+    const ajz = poem.querySelector("[data-ajz]");
+    const preCtrl = justifyArabic(sadr, { justifyLastLine: true });
+    const poemCtrl = layoutArabicPoem(poem, { observe: false });
+    const duringCtrl = justifyArabic(ajz, { justifyLastLine: true });
+    poemCtrl.destroy();
+    sadr.style.display = "block";
+    ajz.style.display = "block";
+    preCtrl.refresh();
+    duringCtrl.refresh();
+    const leftover = poem.querySelectorAll("[data-ar-justify-kashida]").length;
+    const stillActive =
+      sadr.style.textAlign === "justify" || ajz.style.textAlign === "justify";
+    check(
+      "poem-controller-ownership",
+      leftover === 0 && !stillActive,
+      `leftover=${leftover} sadrAlign=${sadr.style.textAlign} ajzAlign=${ajz.style.textAlign}`,
     );
   }
 
