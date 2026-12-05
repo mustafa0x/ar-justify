@@ -16,6 +16,7 @@ android {
 }
 
 dependencies {
+    compileOnly("androidx.annotation:annotation-jvm:1.9.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.google.code.gson:gson:2.11.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

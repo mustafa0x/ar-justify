@@ -10,9 +10,11 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import androidx.test.filters.SdkSuppress
 import org.junit.Assert.*
 import org.junit.Test
 
+@SdkSuppress(minSdkVersion = 29)
 class ProseTest {
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 32f }
     private val naskhPaint by lazy {

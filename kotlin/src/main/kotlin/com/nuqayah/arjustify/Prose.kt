@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.icu.text.Bidi
 import android.icu.text.BreakIterator
+import android.os.Build
 import android.text.Layout
 import android.text.SpannableString
 import android.text.Spanned
@@ -11,6 +12,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.style.ReplacementSpan
+import androidx.annotation.RequiresApi
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -77,10 +79,12 @@ internal fun lineMeasurer(paint: TextPaint, direction: BaseDirection): LineMeasu
 fun fitLine(text: String, widthPx: Double, paint: TextPaint, style: Style = Style.SIMPLE): LinePlan =
     fitLine(text, widthPx, lineMeasurer(paint, BaseDirection.RTL), style)
 
+@RequiresApi(29)
 internal fun bidi(text: String, direction: BaseDirection) = Bidi().apply {
     setPara(text, if (direction == BaseDirection.RTL) 1 else 0, null)
 }
 
+@RequiresApi(29)
 internal fun preservesOrder(
     original: Bidi, display: DisplayText, plan: LinePlan, end: Int, direction: BaseDirection
 ): Boolean {
@@ -123,6 +127,7 @@ internal fun layoutParagraphs(
         }
         add(SourceRange(start, text.length))
     }
+    if (Build.VERSION.SDK_INT < 29) return ranges.map { ParagraphPlan(it, emptyList(), useNativeLayout = true) }
     val direction = options?.direction ?: BaseDirection.RTL
     val measurer = lineMeasurer(paint, direction)
     val cache = mutableMapOf<String, Double?>()

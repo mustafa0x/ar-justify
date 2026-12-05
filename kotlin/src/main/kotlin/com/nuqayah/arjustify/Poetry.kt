@@ -1,5 +1,6 @@
 package com.nuqayah.arjustify
 
+import android.os.Build
 import android.text.TextPaint
 
 data class Verse(val sadr: String, val ajz: String)
@@ -45,7 +46,8 @@ fun layoutArabicPoem(
             val points = if (options.enableKashidas) candidates(text, options.style) else emptyList()
             val line = fitSlice(text, range, column, points, measurer, cache, natural = natural)
             val fallback = line == null || (line.insertions.isNotEmpty() &&
-                !preservesOrder(bidi(text, BaseDirection.RTL), line.displayText(text), line, text.length, BaseDirection.RTL))
+                (Build.VERSION.SDK_INT < 29 ||
+                    !preservesOrder(bidi(text, BaseDirection.RTL), line.displayText(text), line, text.length, BaseDirection.RTL)))
             return HalfLayout(RtlEdge.START, listOf(ParagraphPlan(range, if (fallback) emptyList() else listOfNotNull(line), fallback)))
         }
         return PoemLayout(PoemMode.PAIRED, column, gutter,

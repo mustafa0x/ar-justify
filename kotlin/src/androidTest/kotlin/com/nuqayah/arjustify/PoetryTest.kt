@@ -2,9 +2,11 @@ package com.nuqayah.arjustify
 
 import android.graphics.Paint
 import android.text.TextPaint
+import androidx.test.filters.SdkSuppress
 import org.junit.Assert.*
 import org.junit.Test
 
+@SdkSuppress(minSdkVersion = 29)
 class PoetryTest {
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 32f }
     private fun natural(text: String) = makeLineLayout(fitLine(text, 0.0, paint), text, paint)!!.getLineWidth(0).toDouble()
