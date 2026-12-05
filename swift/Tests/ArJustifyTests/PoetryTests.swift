@@ -82,4 +82,11 @@ final class PoetryTests: XCTestCase {
         XCTAssertEqual(result.mode, .stacked)
         XCTAssertEqual(result.verses[1].ajz.paragraphs.map(\.sourceRange), [0..<2, 4..<6])
     }
+
+    func testNonFiniteSecondHalfMatchesAggregatePairingCheck() {
+        var scale = CGAffineTransform(scaleX: 1e308, y: 1)
+        let extreme = CTFontCreateWithName("GeezaPro" as CFString, 24, &scale)
+        let result = layoutArabicPoem(verses: [Verse(sadr: "", ajz: "\u{200D}")], width: 100, font: extreme)
+        XCTAssertEqual(result.mode, .paired)
+    }
 }

@@ -55,35 +55,19 @@ public func layoutArabicPoem(verses: [Verse], width: Double, font: CTFont,
         wordAdvance: { checkedLine($0, font: font, fontHasTatweel: fontHasTatweel, base: base)?.advance }
     )
     var naturalCache: [[UInt16]: (line: CTLine, advance: Double)] = [:]
-    var naturalEntries: [(line: CTLine, advance: Double)] = []
-    naturalEntries.reserveCapacity(verses.count * 2)
-    var widest = -Double.infinity
-    var canPair = !verses.isEmpty
-    for verse in verses where canPair {
-        for text in [verse.sadr, verse.ajz] {
-            let range = NSRange(location: 0, length: text.utf16.count)
-            guard hardBreaks.firstMatch(in: text, range: range) == nil else {
-                canPair = false
-                break
-            }
-            let key = Array(text.utf16)
-            let entry: (line: CTLine, advance: Double)
-            if let cached = naturalCache[key] {
-                entry = cached
-            } else {
-                let line = makePlainLine(text, base: base)
-                entry = (line, advance(line))
-                naturalCache[key] = entry
-            }
-            if !(entry.advance <= availableColumn) {
-                canPair = false
-                break
-            }
-            naturalEntries.append(entry)
-            if entry.advance > widest { widest = entry.advance }
-        }
+    let naturalEntries = verses.flatMap { [$0.sadr, $0.ajz] }.compactMap { text -> (line: CTLine, advance: Double)? in
+        let range = NSRange(location: 0, length: text.utf16.count)
+        guard hardBreaks.firstMatch(in: text, range: range) == nil else { return nil }
+        let key = Array(text.utf16)
+        if let cached = naturalCache[key] { return cached }
+        let line = makePlainLine(text, base: base)
+        let entry = (line, advance(line))
+        naturalCache[key] = entry
+        return entry
     }
-    if canPair {
+    if naturalEntries.count == verses.count * 2,
+       let widest = naturalEntries.map(\.advance).max(),
+       widest <= availableColumn {
         let column = min(widest + max(0, options.stretchEm) * fontSize, availableColumn)
         var cache: [[UInt16]: Double?] = [:]
         func half(_ text: String, _ natural: (line: CTLine, advance: Double)) -> HalfLayout {
