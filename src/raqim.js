@@ -67,21 +67,41 @@ const patternTexts = new Map([
   ["nastaliq", NASTALIQ_PATTERNS],
 ]);
 const patternSets = new Map();
+const FORMS = ["isolated", "initial", "medial", "final"];
+const FAST_CODE_LIMIT = 0x0900;
+const fastType = new Uint8Array(FAST_CODE_LIMIT);
+const fastGroup = new Uint8Array(FAST_CODE_LIMIT);
+for (const [start, end, type, group] of joiningRanges) {
+  if (start >= FAST_CODE_LIMIT) break;
+  const limit = Math.min(end, FAST_CODE_LIMIT - 1);
+  for (let codePoint = start; codePoint <= limit; codePoint++) {
+    fastType[codePoint] = type;
+    fastGroup[codePoint] = group;
+  }
+}
+const GROUP_COUNT = Math.max(...joiningGroups.values()) + 1;
 
-function joiningInfo(character) {
-  const codePoint = character.codePointAt(0);
+function joiningTypeGroup(codePoint) {
+  if (codePoint < FAST_CODE_LIMIT) {
+    return (fastGroup[codePoint] << 3) | fastType[codePoint];
+  }
   let low = 0;
   let high = joiningRanges.length - 1;
 
   while (low <= high) {
     const middle = (low + high) >> 1;
-    const [start, end, type, group] = joiningRanges[middle];
-    if (codePoint < start) high = middle - 1;
-    else if (codePoint > end) low = middle + 1;
-    else return { type, group };
+    const range = joiningRanges[middle];
+    if (codePoint < range[0]) high = middle - 1;
+    else if (codePoint > range[1]) low = middle + 1;
+    else return (range[3] << 3) | range[2];
   }
 
-  return { type: NON_JOINING, group: 0 };
+  return 0;
+}
+
+function joiningInfo(character) {
+  const packed = joiningTypeGroup(character.codePointAt(0));
+  return { type: packed & 7, group: packed >> 3 };
 }
 
 function isJoiningType(type) {
@@ -90,31 +110,61 @@ function isJoiningType(type) {
 
 function splitGraphemes(text) {
   if (!segmenter) return [];
-  const graphemes = Array.from(segmenter.segment(text), ({ segment, index }) => {
-    const characters = [...segment];
-    const base = characters[0];
-    const info = joiningInfo(base);
-    let type = info.type;
-    const tailTypes = characters.slice(1).map((character) => joiningInfo(character).type);
+  const graphemes = [];
+  for (const { segment, index } of segmenter.segment(text)) {
+    const base = segment.codePointAt(0);
+    const packed = joiningTypeGroup(base);
+    let type = packed & 7;
+    const group = packed >> 3;
+    let isMarkSeat = false;
+    const baseLength = base > 0xffff ? 2 : 1;
 
-    if (tailTypes.includes(NON_JOINING)) {
-      if (type === DUAL_JOINING || type === JOIN_CAUSING) type = RIGHT_JOINING;
-      else if (type === LEFT_JOINING || type === TRANSPARENT) type = NON_JOINING;
-    } else if (type === DUAL_JOINING && tailTypes.includes(JOIN_CAUSING)) {
-      type = JOIN_CAUSING;
+    if (segment.length > baseLength) {
+      let tailMask = 0;
+      for (let offset = baseLength; offset < segment.length; ) {
+        const codePoint = segment.codePointAt(offset);
+        tailMask |= 1 << (joiningTypeGroup(codePoint) & 7);
+        offset += codePoint > 0xffff ? 2 : 1;
+      }
+      if (tailMask & (1 << NON_JOINING)) {
+        if (type === DUAL_JOINING || type === JOIN_CAUSING) type = RIGHT_JOINING;
+        else if (type === LEFT_JOINING || type === TRANSPARENT) type = NON_JOINING;
+      } else if (type === DUAL_JOINING && tailMask & (1 << JOIN_CAUSING)) {
+        type = JOIN_CAUSING;
+      }
+      isMarkSeat = base === 0x0640 && Boolean(tailMask & (1 << TRANSPARENT));
     }
 
-    return {
-      base: base.codePointAt(0),
+    graphemes.push({
+      base,
       end: index + segment.length,
-      group: info.group,
-      isMarkSeat: base === TATWEEL && tailTypes.includes(TRANSPARENT),
+      form: "isolated",
+      group,
+      isMarkSeat,
+      key: group * 4,
       type,
-    };
-  });
-  graphemes.forEach((grapheme, index) => {
-    grapheme.form = formOf(graphemes, index);
-  });
+    });
+  }
+
+  for (let index = 0; index < graphemes.length; index++) {
+    const grapheme = graphemes[index];
+    const type = grapheme.type;
+    if (!isJoiningType(type)) continue;
+    const prevType = index > 0 ? graphemes[index - 1].type : NON_JOINING;
+    const nextType =
+      index + 1 < graphemes.length ? graphemes[index + 1].type : NON_JOINING;
+    const right =
+      type !== LEFT_JOINING &&
+      isJoiningType(prevType) &&
+      prevType !== RIGHT_JOINING;
+    const left =
+      type !== RIGHT_JOINING &&
+      isJoiningType(nextType) &&
+      nextType !== LEFT_JOINING;
+    const formIndex = right ? (left ? 2 : 3) : left ? 1 : 0;
+    grapheme.form = FORMS[formIndex];
+    grapheme.key = grapheme.group * 4 + formIndex;
+  }
   return graphemes;
 }
 
@@ -348,7 +398,53 @@ function parsePattern(line) {
     throw new SyntaxError("Weight outside the run at a boundary");
   }
   weights.length = tokens.length + 1;
-  return { guard, leadingBoundary, tokens, trailingBoundary, weights };
+  const compiledTokens = tokens.map(compileToken);
+  const weightEntries = [];
+  for (let gap = 0; gap <= tokens.length; gap++) {
+    if (weights[gap]) weightEntries.push([gap, weights[gap]]);
+  }
+  return {
+    compiledTokens,
+    floor: guardFloor(guard),
+    guard,
+    leadingBoundary,
+    tokens,
+    trailingBoundary,
+    weightEntries,
+    weights,
+  };
+}
+
+function fillCompiledToken(token, table, literals) {
+  if (token.kind === "literal") {
+    literals.add(token.value);
+  } else if (token.kind === "exact") {
+    for (let form = 0; form < 4; form++) table[token.group * 4 + form] = 1;
+  } else if (token.kind === "group") {
+    for (let group = 0; group < GROUP_COUNT; group++) {
+      for (let form = 0; form < 4; form++) {
+        if (rasmMatches(token.group, group, FORMS[form])) {
+          table[group * 4 + form] = 1;
+        }
+      }
+    }
+  } else if (token.kind === "set" || token.kind === "not-set") {
+    for (const member of token.members) fillCompiledToken(member, table, literals);
+  }
+}
+
+function compileToken(token) {
+  if (token.kind === "any") return { any: true };
+  const table = new Uint8Array(GROUP_COUNT * 4);
+  const literals = new Set();
+  fillCompiledToken(token, table, literals);
+  return {
+    any: false,
+    hasLiterals: literals.size > 0,
+    literals,
+    negate: token.kind === "not-set",
+    table,
+  };
 }
 
 export function compilePatternText(text) {
@@ -391,61 +487,61 @@ function guardFloor(guard) {
   return guard.kind === "range" ? guard.low : guard.value;
 }
 
-function tokenMatches(token, graphemes, index) {
-  const grapheme = graphemes[index];
-  if (token.kind === "any") return isJoiningType(grapheme.type);
-  if (token.kind === "literal") return token.value === grapheme.base;
-  if (token.kind === "group") {
-    return rasmMatches(token.group, grapheme.group, grapheme.form);
-  }
-  if (token.kind === "exact") return token.group === grapheme.group;
-  const matches = token.members.some((member) => tokenMatches(member, graphemes, index));
-  return token.kind === "set" ? matches : isJoiningType(grapheme.type) && !matches;
-}
-
 function resolveRun(graphemes, run, patterns) {
-  if (run.length < 2) return [];
-  const priorities = Array(run.length - 1).fill(undefined);
+  const runLength = run.length;
+  if (runLength < 2) return [];
+  const priorities = new Int8Array(runLength - 1).fill(-1);
+  const lastType = graphemes[run[runLength - 1]].type;
 
-  for (const pattern of patterns) {
-    if (!guardMatches(pattern.guard, run.length) || pattern.tokens.length > run.length) continue;
-    const floor = guardFloor(pattern.guard);
-    for (let start = 0; start <= run.length - pattern.tokens.length; start++) {
-      if (pattern.leadingBoundary && start !== 0) continue;
-      if (
-        pattern.trailingBoundary &&
-        (start + pattern.tokens.length !== run.length ||
-          graphemes[run.at(-1)].type === JOIN_CAUSING)
-      ) {
-        continue;
-      }
-      if (
-        !pattern.tokens.every((token, index) =>
-          tokenMatches(token, graphemes, run[start + index]),
-        )
-      ) {
-        continue;
-      }
+  for (let p = 0; p < patterns.length; p++) {
+    const pattern = patterns[p];
+    const tokenCount = pattern.compiledTokens.length;
+    if (tokenCount > runLength || !guardMatches(pattern.guard, runLength)) continue;
+    if (pattern.trailingBoundary && lastType === JOIN_CAUSING) continue;
+    const startMin = pattern.trailingBoundary ? runLength - tokenCount : 0;
+    const startMax = pattern.leadingBoundary ? 0 : runLength - tokenCount;
+    if (startMin > startMax) continue;
 
-      for (let gap = 0; gap <= pattern.tokens.length; gap++) {
-        const weight = pattern.weights[gap];
-        if (!weight) continue;
+    const compiledTokens = pattern.compiledTokens;
+    const weightEntries = pattern.weightEntries;
+    const distance = Math.abs(runLength - pattern.floor);
+
+    for (let start = startMin; start <= startMax; start++) {
+      let matched = true;
+      for (let index = 0; index < tokenCount; index++) {
+        const token = compiledTokens[index];
+        if (token.any) continue;
+        const grapheme = graphemes[run[start + index]];
+        let ok =
+          token.table[grapheme.key] === 1 ||
+          (token.hasLiterals && token.literals.has(grapheme.base));
+        if (token.negate) ok = !ok;
+        if (!ok) {
+          matched = false;
+          break;
+        }
+      }
+      if (!matched) continue;
+
+      for (let w = 0; w < weightEntries.length; w++) {
+        const [gap, weight] = weightEntries[w];
         const point = start + gap - 1;
-        if (point < 0 || point > run.length - 2) continue;
+        if (point < 0 || point > runLength - 2) continue;
         priorities[point] = weight.suppress
-          ? undefined
-          : Math.max(weight.minimum, weight.base - Math.abs(run.length - floor));
+          ? -1
+          : Math.max(weight.minimum, weight.base - distance);
       }
     }
   }
 
   const points = [];
-  priorities.forEach((priority, point) => {
-    if (priority === undefined) return;
+  for (let point = 0; point < runLength - 1; point++) {
+    const priority = priorities[point];
+    if (priority < 0) continue;
     let index = run[point];
     while (graphemes[index + 1]?.isMarkSeat) index++;
     points.push({ offset: graphemes[index].end, priority });
-  });
+  }
   return points;
 }
 
