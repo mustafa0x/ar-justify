@@ -143,14 +143,15 @@ function candidateVariant(candidate, count) {
   return variant;
 }
 
-function allocateLines(element, styles, items, widthLimit) {
+function allocateLines(element, styles, items) {
   let activeItems = [];
   for (const item of items) {
-    if (!item.candidates.length || item.width >= widthLimit - 0.5) continue;
+    if (!item.candidates.length || item.width >= item.widthLimit - 0.5) continue;
     activeItems.push({
       active: sortCandidates(item.candidates),
       counts: item.counts,
       width: item.width,
+      widthLimit: item.widthLimit,
     });
   }
   if (!activeItems.length) return;
@@ -175,11 +176,11 @@ function allocateLines(element, styles, items, widthLimit) {
         item.active,
         widths,
         item.width,
-        widthLimit,
+        item.widthLimit,
         round,
         item.counts,
       );
-      if (result.active.length && result.width < widthLimit - 0.5) {
+      if (result.active.length && result.width < item.widthLimit - 0.5) {
         item.active = result.active;
         item.width = result.width;
         nextItems.push(item);
@@ -524,8 +525,9 @@ export function justifyArabic(element, options) {
           candidates: line.candidates,
           counts,
           width: isRtl ? edges.right - line.left : line.right - edges.left,
+          widthLimit,
         }));
-        allocateLines(element, styles, lineItems, widthLimit);
+        allocateLines(element, styles, lineItems);
 
         if (!counts.size) return;
 
@@ -613,8 +615,7 @@ export function layoutArabicPoem(poem, options) {
     gutter: poem.style.getPropertyValue("--ar-poem-gutter"),
     gutterPriority: poem.style.getPropertyPriority("--ar-poem-gutter"),
   };
-  let controllers = [];
-  let controllerElements = [];
+  let hemistichStates = [];
   let destroyed = false;
   let frame;
   let observer;
@@ -631,16 +632,115 @@ export function layoutArabicPoem(poem, options) {
     markers: 0,
   };
 
-  function clearControllers() {
-    controllers.forEach((controller) => controller.destroy());
-    controllers = [];
-    controllerElements = [];
+  function clearHemistichs() {
+    for (const state of hemistichStates) {
+      const { element, originalTextAlign, hadStyleAttribute } = state;
+      removeMarkers(element);
+      if (originalTextAlign) element.style.textAlign = originalTextAlign;
+      else element.style.removeProperty("text-align");
+      if (!hadStyleAttribute && !element.getAttribute("style")) {
+        element.removeAttribute("style");
+      }
+    }
+    hemistichStates = [];
     renderKey = undefined;
   }
 
   function setStacked() {
-    clearControllers();
+    clearHemistichs();
     poem.dataset.layout = "stacked";
+  }
+
+  function justifyHemistichs(hemistichs, texts, styles, style) {
+    // Phase 1 (write): clear old markers and reset alignment before reading geometry.
+    const sameElements =
+      hemistichStates.length === hemistichs.length &&
+      hemistichStates.every((state, index) => state.element === hemistichs[index]);
+    if (!sameElements) {
+      clearHemistichs();
+      hemistichStates = hemistichs.map((element) => ({
+        element,
+        originalTextAlign: element.style.textAlign,
+        hadStyleAttribute: element.hasAttribute("style"),
+        analyzedText: undefined,
+        analyzedStyle: undefined,
+        analysis: undefined,
+      }));
+    }
+
+    for (const state of hemistichStates) {
+      removeMarkers(state.element);
+      state.element.style.textAlign = "start";
+    }
+
+    // Phase 2 (read): measure all hemistichs in one layout pass and gather line items.
+    const lineItems = [];
+    const prepared = [];
+
+    for (let index = 0; index < hemistichStates.length; index++) {
+      const state = hemistichStates[index];
+      const element = state.element;
+      const text = texts[index];
+      if (!text.trim()) continue;
+
+      if (text !== state.analyzedText || style !== state.analyzedStyle) {
+        state.analyzedText = text;
+        state.analyzedStyle = style;
+        state.analysis = analyze(text, style);
+      }
+
+      const elStyles = getComputedStyle(element);
+      const widthLimit = contentWidth(element, elStyles);
+      const edges = contentEdges(element, elStyles);
+      const natural = detectLines(element, state.analysis.tokens);
+      if (natural.lines.length < 1 || widthLimit <= 0) continue;
+
+      for (const candidate of state.analysis.candidates) {
+        const lineIndex = natural.tokenLines[candidate.tokenIndex];
+        if (lineIndex < 0) continue;
+        natural.lines[lineIndex].candidates.push(candidate);
+      }
+
+      const counts = new Map();
+      const elIsRtl = elStyles.direction === "rtl";
+      for (const line of natural.lines) {
+        if (!line.candidates.length) continue;
+        lineItems.push({
+          candidates: line.candidates,
+          counts,
+          width: elIsRtl ? edges.right - line.left : line.right - edges.left,
+          widthLimit,
+        });
+      }
+      prepared.push({ element, analysis: state.analysis, natural, counts });
+    }
+
+    // Phase 3 (batched measure + write): allocate across all hemistichs, then insert markers.
+    allocateLines(hemistichs[0], styles, lineItems);
+    const inserted = [];
+    for (const item of prepared) {
+      if (item.counts.size) {
+        insertMarkers(item.element, item.counts);
+        inserted.push(item);
+      }
+    }
+    for (const state of hemistichStates) {
+      state.element.style.textAlign = "justify";
+    }
+
+    // Phase 4 (read, then rollback any failures): verify line breaks & overflow in one layout.
+    if (inserted.length) {
+      const failed = [];
+      for (const item of inserted) {
+        if (
+          !sameLineBreaks(item.element, item.analysis.tokens, item.natural) ||
+          item.element.scrollWidth > item.element.clientWidth + 1
+        ) {
+          failed.push(item.element);
+        }
+      }
+      for (const element of failed) removeMarkers(element);
+    }
   }
 
   function refresh(force) {
@@ -687,16 +787,13 @@ export function layoutArabicPoem(poem, options) {
 
     if (paired) {
       const sameElements =
-        controllerElements.length === hemistichs.length &&
-        controllerElements.every((element, index) => element === hemistichs[index]);
+        hemistichStates.length === hemistichs.length &&
+        hemistichStates.every((state, index) => state.element === hemistichs[index]);
       const nextRenderKey = `${style}\0${columnWidth}\0${typographyKey(styles)}\0${texts.join("\0")}`;
 
-      if (!sameElements) clearControllers();
+      if (!sameElements) clearHemistichs();
       if (force || !sameElements || renderKey !== nextRenderKey) {
-        controllers = hemistichs.map((element) =>
-          justifyArabic(element, { justifyLastLine: true, style }),
-        );
-        controllerElements = hemistichs;
+        justifyHemistichs(hemistichs, texts, styles, style);
         renderKey = nextRenderKey;
       }
 
@@ -733,7 +830,7 @@ export function layoutArabicPoem(poem, options) {
       destroyed = true;
       if (frame) cancelAnimationFrame(frame);
       observer?.disconnect();
-      clearControllers();
+      clearHemistichs();
 
       if (original.layout === null) poem.removeAttribute("data-layout");
       else poem.setAttribute("data-layout", original.layout);
@@ -797,7 +894,10 @@ export function layoutArabicPoem(poem, options) {
   };
   poems.set(poem, record);
   record.syncObserver();
-  poem.ownerDocument.fonts?.ready.then(() => scheduleRefresh(true));
+  const fonts = poem.ownerDocument.fonts;
+  if (fonts && fonts.status !== "loaded") {
+    fonts.ready.then(() => scheduleRefresh(true));
+  }
   refresh(true);
   return controller;
 }
