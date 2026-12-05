@@ -32,22 +32,26 @@ fun layoutArabicPoem(
 ): PoemLayout {
     val gutter = options.gutterEm * paint.textSize
     val measurer = lineMeasurer(paint, BaseDirection.RTL)
+    val naturalCache = mutableMapOf<String, Double?>()
     val naturalWidths = verses.flatMap { listOf(it.sadr, it.ajz) }.map {
-        if (hardBreaks.containsMatchIn(it)) null else measurer.lineAdvance(it)
+        if (hardBreaks.containsMatchIn(it)) null
+        else naturalCache.getOrPut(it) { measurer.lineAdvance(it) }
     }
     val column = pairedColumnWidth(naturalWidths, widthPx, gutter, options.stretchEm * paint.textSize)
     if (column != null) {
         val cache = mutableMapOf<String, Double?>()
-        fun half(text: String): HalfLayout {
+        fun half(text: String, natural: Double?): HalfLayout {
             val range = SourceRange(0, text.length)
             val points = if (options.enableKashidas) candidates(text, options.style) else emptyList()
-            val line = fitSlice(text, range, column, points, measurer, cache)
+            val line = fitSlice(text, range, column, points, measurer, cache, natural = natural)
             val fallback = line == null || (line.insertions.isNotEmpty() &&
                 !preservesOrder(bidi(text, BaseDirection.RTL), line.displayText(text), line, text.length, BaseDirection.RTL))
             return HalfLayout(RtlEdge.START, listOf(ParagraphPlan(range, if (fallback) emptyList() else listOfNotNull(line), fallback)))
         }
         return PoemLayout(PoemMode.PAIRED, column, gutter,
-            verses.map { (sadr, ajz) -> VerseLayout(half(sadr), half(ajz)) })
+            verses.mapIndexed { i, (sadr, ajz) ->
+                VerseLayout(half(sadr, naturalWidths[i * 2]), half(ajz, naturalWidths[i * 2 + 1]))
+            })
     }
 
     fun stacked(text: String, alignment: RtlEdge) = HalfLayout(

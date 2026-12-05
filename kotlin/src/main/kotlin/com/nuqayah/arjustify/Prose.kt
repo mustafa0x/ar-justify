@@ -42,8 +42,11 @@ private class GapSpan(private val width: Int) : ReplacementSpan() {
                       x: Float, top: Int, y: Int, bottom: Int, paint: Paint) = Unit
 }
 
-private fun unwrapped(display: DisplayText, paint: TextPaint, direction: BaseDirection): StaticLayout? {
-    val text = if (display.gaps.isEmpty()) display.text else SpannableString(display.text).apply {
+private const val UNWRAPPED_WIDTH = 1 shl 20
+
+private fun spanGaps(display: DisplayText, paint: TextPaint): CharSequence {
+    if (display.gaps.isEmpty()) return display.text
+    return SpannableString(display.text).apply {
         // ReplacementSpan measures in whole pixels, including the original space.
         val space = paint.measureText(" ")
         var ideal = 0.0
@@ -55,6 +58,10 @@ private fun unwrapped(display: DisplayText, paint: TextPaint, direction: BaseDir
             assigned = next
         }
     }
+}
+
+private fun unwrapped(display: DisplayText, paint: TextPaint, direction: BaseDirection): StaticLayout? {
+    val text = spanGaps(display, paint)
     val width = ceil(Layout.getDesiredWidth(text, paint).toDouble() + 20.0 * text.count { it == '\t' })
         .toInt().coerceIn(0, Int.MAX_VALUE - 1) + 1
     fun fullLine(provisionalWidth: Int): StaticLayout? =
@@ -64,12 +71,40 @@ private fun unwrapped(display: DisplayText, paint: TextPaint, direction: BaseDir
     return fullLine(width) ?: fullLine((width.toLong() * 2).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
 }
 
+private fun isPureArabicRtl(text: String): Boolean {
+    if (text.isEmpty()) return false
+    var afterSpace = true
+    for (i in 0 until text.length) {
+        val c = text[i]
+        val letter = c in '\u0621'..'\u064A' || c in '\u066E'..'\u066F' || c in '\u0671'..'\u06D3' || c == '\u06D5'
+        if (letter) {
+            afterSpace = false
+        } else if (c == ' ') {
+            if (afterSpace || i == text.length - 1) return false
+            afterSpace = true
+        } else if (afterSpace || (c !in '\u064B'..'\u065F' && c != '\u0670' && c != '\u200C' && c != '\u200D')) {
+            return false
+        }
+    }
+    return !afterSpace
+}
+
+private fun measureUnwrapped(text: CharSequence, paint: TextPaint, direction: BaseDirection): Double? {
+    if (text is String && isPureArabicRtl(text)) {
+        return paint.getRunAdvance(text, 0, text.length, 0, text.length, true, text.length).toDouble()
+    }
+    fun fullLine(provisionalWidth: Int): StaticLayout? =
+        layout(text, paint, provisionalWidth, direction).takeIf { it.lineCount == 1 && it.getLineEnd(0) == text.length }
+
+    return (fullLine(UNWRAPPED_WIDTH) ?: fullLine(Int.MAX_VALUE))?.getLineWidth(0)?.toDouble()
+}
+
 fun makeLineLayout(
     plan: LinePlan, source: String, paint: TextPaint, direction: BaseDirection = BaseDirection.RTL
 ): StaticLayout? = unwrapped(plan.displayText(source), paint, direction)
 
 internal fun lineMeasurer(paint: TextPaint, direction: BaseDirection): LineMeasurer {
-    fun advance(text: String) = unwrapped(DisplayText(text, emptyList()), paint, direction)?.getLineWidth(0)?.toDouble()
+    fun advance(text: String) = measureUnwrapped(text, paint, direction)
     val tatweelAvailable = paint.hasGlyph("ـ")
     return LineMeasurer(::advance) { text -> if (tatweelAvailable) advance(text) else null }
 }
@@ -171,7 +206,7 @@ internal fun layoutParagraphs(
             val fitted = fitSlice(paragraph, range, width, points, measurer, cache, natural = measured)
                 ?: return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)
             val plan = if (expand) fitted.withExpandedGaps(paragraph, width) {
-                makeLineLayout(it, paragraph, paint, direction)?.getLineWidth(0)?.toDouble()
+                measureUnwrapped(spanGaps(it.displayText(paragraph), paint), paint, direction)
             } ?: fitted else fitted
             if (visibleEnd > start && !preservesOrder(original, plan.displayText(paragraph), plan, end, direction)) {
                 return@map ParagraphPlan(paragraphRange, emptyList(), useNativeLayout = true)

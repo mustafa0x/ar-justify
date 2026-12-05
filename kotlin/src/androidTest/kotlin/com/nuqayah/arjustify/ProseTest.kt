@@ -255,4 +255,25 @@ class ProseTest {
         assertTrue(pixels.count { it != Color.WHITE } > 10)
         bitmap.recycle()
     }
+
+    @Test fun pureArabicMeasurementMatchesStaticLayoutExactly() {
+        val samples = listOf(
+            "بسم",
+            "بسـم",
+            "بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ",
+            "ب‍ب ب‌ب",
+            "عَجِبتُ لِمَن لَهُ قَدٌّ وَحَدٌّ"
+        )
+        val spacedPaint = TextPaint(naskhPaint).apply { letterSpacing = 0.05f }
+        for (p in listOf(naskhPaint, spacedPaint)) {
+            for (dir in listOf(BaseDirection.RTL, BaseDirection.LTR)) {
+                val measurer = lineMeasurer(p, dir)
+                for (sample in samples) {
+                    val plan = LinePlan(SourceRange(0, sample.length), emptyList(), 0.0, emptyList())
+                    val expected = makeLineLayout(plan, sample, p, dir)!!.getLineWidth(0).toDouble()
+                    assertEquals("$sample ($dir)", expected, measurer.lineAdvance(sample)!!, 0.0)
+                }
+            }
+        }
+    }
 }
