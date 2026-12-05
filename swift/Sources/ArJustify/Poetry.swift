@@ -85,7 +85,9 @@ public func layoutArabicPoem(verses: [Verse], width: Double, font: CTFont,
     }
     if canPair {
         let column = min(widest + max(0, options.stretchEm) * fontSize, availableColumn)
-        var cache: [[UInt16]: Double?] = [:]
+        var cache = loadWordCache(font: font, direction: .rtl)
+        let initialCacheCount = cache.count
+        defer { saveWordCache(cache, initialCount: initialCacheCount, font: font, direction: .rtl) }
         func half(_ text: String, _ natural: (line: CTLine, advance: Double)) -> HalfLayout {
             let range = 0..<text.utf16.count
             var verifiedLine: CTLine?

@@ -227,4 +227,24 @@ final class ProseTests: XCTestCase {
         let pixels = UnsafeBufferPointer(start: context.data!.assumingMemoryBound(to: UInt8.self), count: 6400)
         XCTAssertGreaterThan(pixels.filter { $0 < 128 }.count, 10)
     }
+
+    func testWordCacheSeparatesFontsAndDirections() throws {
+        let text = "بسم"
+        let small = CTFontCreateWithName("GeezaPro" as CFString, 18, nil)
+        let large = CTFontCreateWithName("GeezaPro" as CFString, 36, nil)
+        var wideMatrix = CGAffineTransform(scaleX: 1.5, y: 1.0)
+        let wide = CTFontCreateWithName("GeezaPro" as CFString, 18, &wideMatrix)
+
+        let smallPlan = fitLine(text: text, width: 60, font: small)
+        let largePlan = fitLine(text: text, width: 60, font: large)
+        let widePlan = fitLine(text: text, width: 60, font: wide)
+
+        let smallCount = smallPlan.insertions.reduce(0) { $0 + $1.count }
+        let largeCount = largePlan.insertions.reduce(0) { $0 + $1.count }
+        let wideCount = widePlan.insertions.reduce(0) { $0 + $1.count }
+        XCTAssertGreaterThan(smallCount, largeCount)
+        XCTAssertGreaterThan(smallCount, wideCount)
+        XCTAssertLessThanOrEqual(advance(makeLine(largePlan, in: text, font: large)), 60)
+        XCTAssertLessThanOrEqual(advance(makeLine(widePlan, in: text, font: wide)), 60)
+    }
 }
