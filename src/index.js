@@ -1026,10 +1026,10 @@ export function layoutArabicPoem(poem, options) {
   };
   poems.set(poem, record);
   record.syncObserver();
+  refresh(true);
   const fonts = poem.ownerDocument.fonts;
   if (fonts && fonts.status !== "loaded") {
     fonts.ready.then(() => scheduleRefresh(true));
   }
-  refresh(true);
   return controller;
 }

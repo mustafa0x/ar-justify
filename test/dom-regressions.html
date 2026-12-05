@@ -1,0 +1,76 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../src/style.css">
+<style>
+  @font-face {
+    font-family: "TestDelayedFont";
+    src: url("./nonexistent-delayed-font.woff2");
+  }
+  .webfont-poem {
+    width: 700px;
+    font: 24px "TestDelayedFont", "Geeza Pro", Arial, serif;
+  }
+  .loaded-poem {
+    width: 700px;
+    font: 24px "Geeza Pro", Arial, serif;
+  }
+</style>
+<div id="stage"></div>
+<output>NOT RUN</output>
+<script type="module">
+  import { justifyArabic, layoutArabicPoem } from "../src/index.js";
+
+  const stage = document.querySelector("#stage");
+  const failures = [];
+  const check = (name, ok, detail = "") => {
+    if (!ok) failures.push(detail ? `${name}: ${detail}` : name);
+  };
+  const nextFrames = () =>
+    new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+
+  // 1. Delayed @font-face that begins loading during initial layoutArabicPoem() refresh.
+  {
+    const poem = document.createElement("div");
+    poem.className = "webfont-poem";
+    poem.setAttribute("data-ar-poem", "");
+    poem.setAttribute("dir", "rtl");
+    poem.innerHTML =
+      "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم بسم بسم</span></div>";
+    stage.replaceChildren(poem);
+
+    let events = 0;
+    poem.addEventListener("ar-poem-layout", () => events++);
+    const statusBefore = document.fonts.status;
+    const ctrl = layoutArabicPoem(poem, { observe: false });
+    const statusAfterMount = document.fonts.status;
+    await document.fonts.ready;
+    await nextFrames();
+    check(
+      "webfont-refresh",
+      statusBefore === "loaded" && statusAfterMount === "loading" && events === 2,
+      `before=${statusBefore} after=${statusAfterMount} events=${events}`,
+    );
+    ctrl.destroy();
+
+    // When fonts are already loaded and no new load starts, don't fire a redundant refresh.
+    const poem2 = document.createElement("div");
+    poem2.className = "loaded-poem";
+    poem2.setAttribute("data-ar-poem", "");
+    poem2.setAttribute("dir", "rtl");
+    poem2.innerHTML =
+      "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم بسم بسم</span></div>";
+    stage.replaceChildren(poem2);
+    let loadedEvents = 0;
+    poem2.addEventListener("ar-poem-layout", () => loadedEvents++);
+    const ctrl2 = layoutArabicPoem(poem2, { observe: false });
+    await nextFrames();
+    check("loaded-no-extra-refresh", loadedEvents === 1, `events=${loadedEvents}`);
+    ctrl2.destroy();
+  }
+
+  document.querySelector("output").textContent = failures.length
+    ? `FAIL (${failures.join("; ")})`
+    : "PASS";
+</script>
