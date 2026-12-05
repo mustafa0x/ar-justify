@@ -143,15 +143,14 @@ function candidateVariant(candidate, count) {
   return variant;
 }
 
-function allocateLines(element, styles, items) {
+function allocateLines(element, styles, items, widthLimit) {
   let activeItems = [];
   for (const item of items) {
-    if (!item.candidates.length || item.width >= item.widthLimit - 0.5) continue;
+    if (!item.candidates.length || item.width >= widthLimit - 0.5) continue;
     activeItems.push({
       active: sortCandidates(item.candidates),
       counts: item.counts,
       width: item.width,
-      widthLimit: item.widthLimit,
     });
   }
   if (!activeItems.length) return;
@@ -176,11 +175,11 @@ function allocateLines(element, styles, items) {
         item.active,
         widths,
         item.width,
-        item.widthLimit,
+        widthLimit,
         round,
         item.counts,
       );
-      if (result.active.length && result.width < item.widthLimit - 0.5) {
+      if (result.active.length && result.width < widthLimit - 0.5) {
         item.active = result.active;
         item.width = result.width;
         nextItems.push(item);
@@ -458,24 +457,25 @@ function normalizeOptions(options = {}) {
   };
 }
 
-function attachController(element, options) {
+export function justifyArabic(element, options) {
+  if (!(element instanceof Element)) {
+    throw new TypeError("justifyArabic expects an Element");
+  }
+
   const existing = controllers.get(element);
   if (existing) {
     if (options !== undefined) existing.options = normalizeOptions(options);
-    return { record: existing, created: false };
+    existing.controller.refresh();
+    return existing.controller;
   }
 
-  const record = {
-    element,
-    options: normalizeOptions(options),
-    controller: null,
-    analyzedText: undefined,
-    analyzedStyle: undefined,
-    analysis: undefined,
-  };
+  const record = { options: normalizeOptions(options), controller: null };
   const originalTextAlign = element.style.textAlign;
   const hadStyleAttribute = element.hasAttribute("style");
   let destroyed = false;
+  let analyzedText;
+  let analyzedStyle;
+  let analysis;
 
   const controller = {
     refresh() {
@@ -488,16 +488,16 @@ function attachController(element, options) {
         if (!text.trim()) return;
 
         const { justifyLastLine, style } = record.options;
-        if (text !== record.analyzedText || style !== record.analyzedStyle) {
-          record.analyzedText = text;
-          record.analyzedStyle = style;
-          record.analysis = analyze(text, style);
+        if (text !== analyzedText || style !== analyzedStyle) {
+          analyzedText = text;
+          analyzedStyle = style;
+          analysis = analyze(text, style);
         }
 
         const styles = getComputedStyle(element);
         const widthLimit = contentWidth(element, styles);
         const edges = contentEdges(element, styles);
-        const natural = detectLines(element, record.analysis.tokens);
+        const natural = detectLines(element, analysis.tokens);
 
         if (
           natural.lines.length < (justifyLastLine ? 1 : 2) ||
@@ -506,7 +506,7 @@ function attachController(element, options) {
           return;
         }
 
-        for (const candidate of record.analysis.candidates) {
+        for (const candidate of analysis.candidates) {
           const lineIndex = natural.tokenLines[candidate.tokenIndex];
           if (
             lineIndex < 0 ||
@@ -524,16 +524,15 @@ function attachController(element, options) {
           candidates: line.candidates,
           counts,
           width: isRtl ? edges.right - line.left : line.right - edges.left,
-          widthLimit,
         }));
-        allocateLines(element, styles, lineItems);
+        allocateLines(element, styles, lineItems, widthLimit);
 
         if (!counts.size) return;
 
         insertMarkers(element, counts);
         element.style.textAlign = "justify";
         if (
-          !sameLineBreaks(element, record.analysis.tokens, natural) ||
+          !sameLineBreaks(element, analysis.tokens, natural) ||
           element.scrollWidth > element.clientWidth + 1
         ) {
           removeMarkers(element);
@@ -558,22 +557,13 @@ function attachController(element, options) {
 
   record.controller = controller;
   controllers.set(element, record);
-  return { record, created: true };
-}
-
-export function justifyArabic(element, options) {
-  if (!(element instanceof Element)) {
-    throw new TypeError("justifyArabic expects an Element");
-  }
-
-  const { record, created } = attachController(element, options);
   try {
-    record.controller.refresh();
+    controller.refresh();
   } catch (error) {
-    if (created) record.controller.destroy();
+    controller.destroy();
     throw error;
   }
-  return record.controller;
+  return controller;
 }
 
 const poems = new WeakMap();
@@ -623,7 +613,8 @@ export function layoutArabicPoem(poem, options) {
     gutter: poem.style.getPropertyValue("--ar-poem-gutter"),
     gutterPriority: poem.style.getPropertyPriority("--ar-poem-gutter"),
   };
-  let hemistichRecords = [];
+  let controllers = [];
+  let controllerElements = [];
   let destroyed = false;
   let frame;
   let observer;
@@ -640,124 +631,16 @@ export function layoutArabicPoem(poem, options) {
     markers: 0,
   };
 
-  function clearHemistichs() {
-    for (const item of hemistichRecords) item.controller.destroy();
-    hemistichRecords = [];
+  function clearControllers() {
+    controllers.forEach((controller) => controller.destroy());
+    controllers = [];
+    controllerElements = [];
     renderKey = undefined;
   }
 
   function setStacked() {
-    clearHemistichs();
+    clearControllers();
     poem.dataset.layout = "stacked";
-  }
-
-  function sameHemistichs(hemistichs) {
-    return (
-      hemistichRecords.length === hemistichs.length &&
-      hemistichRecords.every((item, index) => item.element === hemistichs[index])
-    );
-  }
-
-  function justifyHemistichs(hemistichs, texts, style) {
-    // Phase 1 (write): attach shared controllers, clear markers, and reset alignment.
-    const created = [];
-    hemistichRecords = hemistichs.map((element) => {
-      const attached = attachController(element, { justifyLastLine: true, style });
-      if (attached.created) created.push(attached.record);
-      return attached.record;
-    });
-
-    try {
-      for (const item of hemistichRecords) {
-        removeMarkers(item.element);
-        item.element.style.textAlign = "start";
-      }
-
-      // Phase 2 (read): measure all hemistichs in one layout pass and group line items by font/lang.
-      const groups = new Map();
-      const prepared = [];
-
-      for (let index = 0; index < hemistichRecords.length; index++) {
-        const item = hemistichRecords[index];
-        const element = item.element;
-        const text = texts[index];
-        if (!text.trim()) continue;
-
-        if (text !== item.analyzedText || style !== item.analyzedStyle) {
-          item.analyzedText = text;
-          item.analyzedStyle = style;
-          item.analysis = analyze(text, style);
-        }
-
-        const elStyles = getComputedStyle(element);
-        const widthLimit = contentWidth(element, elStyles);
-        const edges = contentEdges(element, elStyles);
-        const natural = detectLines(element, item.analysis.tokens);
-        if (natural.lines.length < 1 || widthLimit <= 0) continue;
-
-        for (const candidate of item.analysis.candidates) {
-          const lineIndex = natural.tokenLines[candidate.tokenIndex];
-          if (lineIndex < 0) continue;
-          natural.lines[lineIndex].candidates.push(candidate);
-        }
-
-        const counts = new Map();
-        const elIsRtl = elStyles.direction === "rtl";
-        const key = `${element.closest("[lang]")?.lang || ""}\0${typographyKey(elStyles)}`;
-        let group = groups.get(key);
-        for (const line of natural.lines) {
-          if (!line.candidates.length) continue;
-          if (!group) {
-            group = { element, styles: elStyles, items: [] };
-            groups.set(key, group);
-          }
-          group.items.push({
-            candidates: line.candidates,
-            counts,
-            width: elIsRtl ? edges.right - line.left : line.right - edges.left,
-            widthLimit,
-          });
-        }
-        prepared.push({ element, analysis: item.analysis, natural, counts });
-      }
-
-      // Phase 3 (batched measure + write): allocate per typography/lang group, then insert markers.
-      for (const group of groups.values()) {
-        allocateLines(group.element, group.styles, group.items);
-      }
-      const inserted = [];
-      for (const item of prepared) {
-        if (item.counts.size) {
-          insertMarkers(item.element, item.counts);
-          inserted.push(item);
-        }
-      }
-      for (const item of hemistichRecords) {
-        item.element.style.textAlign = "justify";
-      }
-
-      // Phase 4 (read): verify in one layout; fall back to sequential controllers on any rollback
-      // so sibling-dependent CSS (e.g. :has()) sees earlier rollbacks before later verifications.
-      if (inserted.length) {
-        let anyFailed = false;
-        for (const item of inserted) {
-          if (
-            !sameLineBreaks(item.element, item.analysis.tokens, item.natural) ||
-            item.element.scrollWidth > item.element.clientWidth + 1
-          ) {
-            anyFailed = true;
-            break;
-          }
-        }
-        if (anyFailed) {
-          for (const item of hemistichRecords) item.controller.refresh();
-        }
-      }
-    } catch (error) {
-      for (const item of created) item.controller.destroy();
-      hemistichRecords = [];
-      throw error;
-    }
   }
 
   function refresh(force) {
@@ -803,12 +686,17 @@ export function layoutArabicPoem(poem, options) {
     poem.dataset.layout = paired ? "paired" : "stacked";
 
     if (paired) {
-      const sameElements = sameHemistichs(hemistichs);
+      const sameElements =
+        controllerElements.length === hemistichs.length &&
+        controllerElements.every((element, index) => element === hemistichs[index]);
       const nextRenderKey = `${style}\0${columnWidth}\0${typographyKey(styles)}\0${texts.join("\0")}`;
 
-      if (!sameElements) clearHemistichs();
+      if (!sameElements) clearControllers();
       if (force || !sameElements || renderKey !== nextRenderKey) {
-        justifyHemistichs(hemistichs, texts, style);
+        controllers = hemistichs.map((element) =>
+          justifyArabic(element, { justifyLastLine: true, style }),
+        );
+        controllerElements = hemistichs;
         renderKey = nextRenderKey;
       }
 
@@ -845,7 +733,7 @@ export function layoutArabicPoem(poem, options) {
       destroyed = true;
       if (frame) cancelAnimationFrame(frame);
       observer?.disconnect();
-      clearHemistichs();
+      clearControllers();
 
       if (original.layout === null) poem.removeAttribute("data-layout");
       else poem.setAttribute("data-layout", original.layout);

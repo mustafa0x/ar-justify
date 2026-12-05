@@ -23,6 +23,25 @@
     display: inline-block;
     width: 600px;
   }
+  .reverse-interactive-poem {
+    width: 700px;
+    font: 24px "Geeza Pro", Arial, serif;
+  }
+  .reverse-interactive-poem [data-ajz] [data-ar-justify-kashida]::before,
+  .reverse-interactive-poem [data-bayt]:has([data-ajz] [data-ar-justify-kashida]) [data-sadr] [data-ar-justify-kashida]::before {
+    display: inline-block;
+    width: 600px;
+  }
+  .sibling-font-poem {
+    width: 700px;
+    font: 24px "Geeza Pro", Arial, serif;
+  }
+  .sibling-font-poem [data-ajz] {
+    font-size: 60px;
+  }
+  .sibling-font-poem [data-sadr]:has([data-ar-justify-kashida]) ~ [data-ajz] {
+    font-size: 24px;
+  }
 </style>
 <div id="stage"></div>
 <output>NOT RUN</output>
@@ -196,6 +215,99 @@
       "poem-controller-ownership",
       leftover === 0 && !stillActive,
       `leftover=${leftover} sadrAlign=${sadr.style.textAlign} ajzAlign=${ajz.style.textAlign}`,
+    );
+  }
+
+  // 6. Reverse sibling overflow: ajz overflows unconditionally; sadr overflows only while ajz has markers.
+  {
+    const poem = document.createElement("div");
+    poem.className = "reverse-interactive-poem";
+    poem.setAttribute("data-ar-poem", "");
+    poem.setAttribute("dir", "rtl");
+    poem.innerHTML =
+      "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم الله الرحمن الرحيم</span></div>";
+    stage.replaceChildren(poem);
+    const sadr = poem.querySelector("[data-sadr]");
+    const ajz = poem.querySelector("[data-ajz]");
+    const ctrl = layoutArabicPoem(poem, { observe: false });
+    const sadrMarkers = sadr.querySelectorAll("[data-ar-justify-kashida]").length;
+    const ajzMarkers = ajz.querySelectorAll("[data-ar-justify-kashida]").length;
+    check(
+      "poem-reverse-sibling-overflow",
+      ctrl.layout === "paired" && sadrMarkers > 0 && ajzMarkers === 0,
+      `layout=${ctrl.layout} sadrMarkers=${sadrMarkers} ajzMarkers=${ajzMarkers}`,
+    );
+    ctrl.destroy();
+  }
+
+  // 7. Sibling-dependent typography: ajz shrinks from 60px to 24px once sadr gains a marker.
+  {
+    const poem = document.createElement("div");
+    poem.className = "sibling-font-poem";
+    poem.setAttribute("data-ar-poem", "");
+    poem.setAttribute("dir", "rtl");
+    poem.innerHTML =
+      "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم بسم بسم</span></div>";
+    stage.replaceChildren(poem);
+    const sadr = poem.querySelector("[data-sadr]");
+    const ajz = poem.querySelector("[data-ajz]");
+    const ctrl = layoutArabicPoem(poem, { observe: false });
+    const sadrMarkers = sadr.querySelectorAll("[data-ar-justify-kashida]").length;
+    const ajzMarkers = ajz.querySelectorAll("[data-ar-justify-kashida]").length;
+    check(
+      "poem-sibling-font-change",
+      ctrl.layout === "paired" && sadrMarkers > 0 && ajzMarkers > 0,
+      `layout=${ctrl.layout} sadrMarkers=${sadrMarkers} ajzMarkers=${ajzMarkers}`,
+    );
+    ctrl.destroy();
+  }
+
+  // 8. Style callback on sadr replacing ajz text with an image on a 2nd refresh must not throw or leak controllers.
+  {
+    const poem = document.createElement("div");
+    poem.className = "loaded-poem";
+    poem.setAttribute("data-ar-poem", "");
+    poem.setAttribute("dir", "rtl");
+    poem.innerHTML =
+      "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم بسم بسم</span></div>";
+    stage.replaceChildren(poem);
+    const sadr = poem.querySelector("[data-sadr]");
+    const ajz = poem.querySelector("[data-ajz]");
+    const ctrl = layoutArabicPoem(poem, { observe: false });
+    const sadrCtrl = justifyArabic(sadr, { justifyLastLine: true });
+    let mutated = false;
+    const styleDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "style");
+    Object.defineProperty(sadr, "style", {
+      configurable: true,
+      get() {
+        if (!mutated) {
+          mutated = true;
+          const img = document.createElement("img");
+          img.width = 12;
+          img.height = 12;
+          img.src =
+            "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+          ajz.replaceChildren(img);
+        }
+        return styleDesc.get.call(this);
+      },
+    });
+    let threw = null;
+    try {
+      ctrl.refresh();
+    } catch (error) {
+      threw = error;
+    }
+    delete sadr.style;
+    const ajzMarkers = ajz.querySelectorAll("[data-ar-justify-kashida]").length;
+    ctrl.destroy();
+    sadr.style.display = "block";
+    sadrCtrl.refresh();
+    const leaked = sadr.style.textAlign === "justify";
+    check(
+      "poem-style-callback-mutates-ajz",
+      !threw && ajzMarkers === 0 && !leaked,
+      `threw=${threw?.message || "none"} ajzMarkers=${ajzMarkers} leaked=${leaked}`,
     );
   }
 
