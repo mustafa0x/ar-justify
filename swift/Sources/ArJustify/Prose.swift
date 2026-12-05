@@ -26,22 +26,49 @@ private let wordGaps = try! NSRegularExpression(
     pattern: "(?<=\(nonWhitespace)) +(?=\(nonWhitespace))"
 )
 
-func attributed(_ display: DisplayText, font: CTFont, direction: BaseDirection) -> NSAttributedString {
+private func makeParagraphStyle(_ direction: BaseDirection) -> CTParagraphStyle {
     var base: CTWritingDirection = direction == .rtl ? .rightToLeft : .leftToRight
-    let paragraph = withUnsafePointer(to: &base) { pointer in
+    return withUnsafePointer(to: &base) { pointer in
         var setting = CTParagraphStyleSetting(spec: .baseWritingDirection,
                                               valueSize: MemoryLayout<CTWritingDirection>.size, value: pointer)
         return CTParagraphStyleCreate(&setting, 1)
     }
-    let result = NSMutableAttributedString(string: display.text, attributes: [
-        NSAttributedString.Key(kCTFontAttributeName as String): font,
-        NSAttributedString.Key(kCTParagraphStyleAttributeName as String): paragraph,
-    ])
+}
+
+private let rtlParagraphStyle = makeParagraphStyle(.rtl)
+private let ltrParagraphStyle = makeParagraphStyle(.ltr)
+
+func baseAttributes(font: CTFont, direction: BaseDirection) -> CFDictionary {
+    [
+        kCTFontAttributeName: font,
+        kCTParagraphStyleAttributeName: direction == .rtl ? rtlParagraphStyle : ltrParagraphStyle,
+    ] as CFDictionary
+}
+
+func makePlainLine(_ text: String, base: CFDictionary) -> CTLine {
+    CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, text as CFString, base))
+}
+
+func hasTatweelGlyph(_ font: CTFont) -> Bool {
+    var tatweel: UniChar = 0x0640
+    var glyph: CGGlyph = 0
+    return CTFontGetGlyphsForCharacters(font, &tatweel, &glyph, 1)
+}
+
+func attributed(_ display: DisplayText, base: CFDictionary) -> NSAttributedString {
+    if display.gaps.isEmpty {
+        return CFAttributedStringCreate(nil, display.text as CFString, base) as NSAttributedString
+    }
+    let result = NSMutableAttributedString(string: display.text, attributes: base as? [NSAttributedString.Key: Any])
     for gap in display.gaps {
         result.addAttribute(NSAttributedString.Key(kCTKernAttributeName as String), value: gap.extraAdvance,
                             range: NSRange(location: gap.range.lowerBound, length: 1))
     }
     return result
+}
+
+func attributed(_ display: DisplayText, font: CTFont, direction: BaseDirection) -> NSAttributedString {
+    attributed(display, base: baseAttributes(font: font, direction: direction))
 }
 
 public func makeLine(_ plan: LinePlan, in source: String, font: CTFont, direction: BaseDirection = .rtl) -> CTLine {
@@ -87,43 +114,56 @@ private func expandedGaps(_ plan: LinePlan, in text: String, width: Double,
     return nil
 }
 
-func lineMeasurer(font: CTFont, direction: BaseDirection) -> LineMeasurer {
-    func line(_ text: String) -> CTLine {
-        CTLineCreateWithAttributedString(attributed(DisplayText(text: text, gaps: []), font: font, direction: direction))
-    }
-    return LineMeasurer(lineAdvance: { advance(line($0)) }, wordAdvance: { text in
-        let result = line(text)
-        guard text.unicodeScalars.contains("ـ") else { return advance(result) }
+func checkedLine(_ text: String, font: CTFont, fontHasTatweel: Bool, base: CFDictionary) -> (line: CTLine, advance: Double)? {
+    let result = makePlainLine(text, base: base)
+    guard text.unicodeScalars.contains("ـ") else { return (result, advance(result)) }
 
-        var offset = 0
-        let neighbors = text.unicodeScalars.compactMap { scalar -> (offset: Int, type: Int, tatweel: Bool)? in
-            let start = offset
-            offset += scalar.utf16.count
-            let type = joiningInfo(scalar).type
-            // Marks and invisible joiners do not supply the font of the joining letter.
-            if type == 5 || scalar.value == 0x200D { return nil }
-            return (start, type, scalar.value == 0x0640)
+    let runs = CTLineGetGlyphRuns(result) as! [CTRun]
+    if runs.count == 1 {
+        let range = CTRunGetStringRange(runs[0])
+        if range.location == 0 && range.length == text.utf16.count {
+            let face = (CTRunGetAttributes(runs[0]) as NSDictionary)[kCTFontAttributeName]! as! CTFont
+            if CFEqual(face, font) {
+                return fontHasTatweel ? (result, advance(result)) : nil
+            }
+            return hasTatweelGlyph(face) ? (result, advance(result)) : nil
         }
-        let fonts = (CTLineGetGlyphRuns(result) as! [CTRun]).map { run in
-            let r = CTRunGetStringRange(run)
-            let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName]! as! CTFont
-            return (range: r.location..<(r.location + r.length), font: font)
-        }
-        func font(at offset: Int) -> CTFont? {
-            fonts.first { $0.range.contains(offset) }?.font
-        }
-        for (i, scalar) in neighbors.enumerated() where scalar.tatweel {
-            var tatweel: UniChar = 0x0640
-            var glyph: CGGlyph = 0
-            guard let face = font(at: scalar.offset),
-                  CTFontGetGlyphsForCharacters(face, &tatweel, &glyph, 1) else { return nil }
-            if i > 0, (2...4).contains(neighbors[i - 1].type),
-               let before = font(at: neighbors[i - 1].offset), !CFEqual(face, before) { return nil }
-            if i + 1 < neighbors.count, [1, 3, 4].contains(neighbors[i + 1].type),
-               let after = font(at: neighbors[i + 1].offset), !CFEqual(face, after) { return nil }
-        }
-        return advance(result)
-    })
+    }
+
+    var offset = 0
+    let neighbors = text.unicodeScalars.compactMap { scalar -> (offset: Int, type: Int, tatweel: Bool)? in
+        let start = offset
+        offset += scalar.utf16.count
+        let type = joiningInfo(scalar).type
+        // Marks and invisible joiners do not supply the font of the joining letter.
+        if type == 5 || scalar.value == 0x200D { return nil }
+        return (start, type, scalar.value == 0x0640)
+    }
+    let fonts = runs.map { run in
+        let r = CTRunGetStringRange(run)
+        let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName]! as! CTFont
+        return (range: r.location..<(r.location + r.length), font: font)
+    }
+    func fontAt(_ offset: Int) -> CTFont? {
+        fonts.first { $0.range.contains(offset) }?.font
+    }
+    for (i, scalar) in neighbors.enumerated() where scalar.tatweel {
+        guard let face = fontAt(scalar.offset), hasTatweelGlyph(face) else { return nil }
+        if i > 0, (2...4).contains(neighbors[i - 1].type),
+           let before = fontAt(neighbors[i - 1].offset), !CFEqual(face, before) { return nil }
+        if i + 1 < neighbors.count, [1, 3, 4].contains(neighbors[i + 1].type),
+           let after = fontAt(neighbors[i + 1].offset), !CFEqual(face, after) { return nil }
+    }
+    return (result, advance(result))
+}
+
+func lineMeasurer(font: CTFont, direction: BaseDirection) -> LineMeasurer {
+    let base = baseAttributes(font: font, direction: direction)
+    let fontHasTatweel = hasTatweelGlyph(font)
+    return LineMeasurer(
+        lineAdvance: { advance(makePlainLine($0, base: base)) },
+        wordAdvance: { checkedLine($0, font: font, fontHasTatweel: fontHasTatweel, base: base)?.advance }
+    )
 }
 
 public func fitLine(text: String, width: Double, font: CTFont, style: Style = .simple) -> LinePlan {
