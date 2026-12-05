@@ -3,6 +3,7 @@ import { builtinPatternSet, findKashidaPoints } from "./raqim.js";
 
 const CACHE_LIMIT = 4096;
 const caches = new WeakMap();
+const ranges = new WeakMap();
 const STYLE_PROPERTIES = [
   "direction",
   "font",
@@ -226,12 +227,27 @@ function findLine(lines, top) {
   return -1;
 }
 
+function withRange(document, callback) {
+  let range = ranges.get(document);
+  if (!range) {
+    range = document.createRange();
+    ranges.set(document, range);
+  }
+  try {
+    return callback(range);
+  } finally {
+    range.setStart(document, 0);
+    range.collapse(true);
+  }
+}
+
 // Markers are left out: Firefox can size a marker's box differently from the
 // text around it, which would read as an extra line.
 function detectLineRects(element) {
-  const range = element.ownerDocument.createRange();
-  range.selectNodeContents(element);
-  const rects = range.getClientRects();
+  const rects = withRange(element.ownerDocument, (range) => {
+    range.selectNodeContents(element);
+    return range.getClientRects();
+  });
   const markers = [...element.querySelectorAll(`[${MARKER}]`)];
   if (!markers.length) return groupRects(rects);
 
@@ -264,7 +280,6 @@ function tokenLineAssignment(range, spans, lines, token) {
 
 function detectLines(element, tokens) {
   const document = element.ownerDocument;
-  const range = document.createRange();
   const lines = detectLineRects(element);
 
   if (lines.length <= 1) {
@@ -279,16 +294,18 @@ function detectLines(element, tokens) {
   const assignments = [];
   const tokenLines = [];
 
-  for (const token of tokens) {
-    const { assignment, line } = tokenLineAssignment(
-      range,
-      spans,
-      lines,
-      token,
-    );
-    assignments.push(assignment);
-    tokenLines.push(line);
-  }
+  withRange(document, (range) => {
+    for (const token of tokens) {
+      const { assignment, line } = tokenLineAssignment(
+        range,
+        spans,
+        lines,
+        token,
+      );
+      assignments.push(assignment);
+      tokenLines.push(line);
+    }
+  });
 
   return { lines, assignments, tokenLines };
 }
@@ -337,18 +354,19 @@ function sameLineBreaks(element, tokens, before) {
   if (before.lines.length !== lines.length) return false;
   if (lines.length <= 1) return true;
 
-  const range = element.ownerDocument.createRange();
   const spans = textNodeSpans(element);
-  for (const index of lineBoundaryTokenIndexes(before.assignments)) {
-    const { assignment } = tokenLineAssignment(
-      range,
-      spans,
-      lines,
-      tokens[index],
-    );
-    if (assignment !== before.assignments[index]) return false;
-  }
-  return true;
+  return withRange(element.ownerDocument, (range) => {
+    for (const index of lineBoundaryTokenIndexes(before.assignments)) {
+      const { assignment } = tokenLineAssignment(
+        range,
+        spans,
+        lines,
+        tokens[index],
+      );
+      if (assignment !== before.assignments[index]) return false;
+    }
+    return true;
+  });
 }
 
 function normalizeStyle(style = "simple") {
