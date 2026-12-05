@@ -38,63 +38,6 @@ private func makeParagraphStyle(_ direction: BaseDirection) -> CTParagraphStyle 
 private let rtlParagraphStyle = makeParagraphStyle(.rtl)
 private let ltrParagraphStyle = makeParagraphStyle(.ltr)
 
-private struct FontCacheKey: Hashable {
-    let font: CTFont
-    let direction: BaseDirection
-
-    static func == (lhs: FontCacheKey, rhs: FontCacheKey) -> Bool {
-        lhs.direction == rhs.direction && CFEqual(lhs.font, rhs.font)
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(direction)
-        hasher.combine(CFHash(font))
-    }
-}
-
-private let wordCacheLock = NSLock()
-private let maxCachedFonts = 4
-private let maxCachedWordsPerFont = 8192
-private var wordCacheBuckets: [FontCacheKey: [[UInt16]: Double?]] = [:]
-private var wordCacheOrder: [FontCacheKey] = []
-
-func loadWordCache(font: CTFont, direction: BaseDirection) -> [[UInt16]: Double?] {
-    let key = FontCacheKey(font: font, direction: direction)
-    wordCacheLock.lock()
-    defer { wordCacheLock.unlock() }
-    return wordCacheBuckets[key] ?? [:]
-}
-
-func saveWordCache(_ cache: [[UInt16]: Double?], initialCount: Int, font: CTFont, direction: BaseDirection) {
-    guard cache.count > initialCount else { return }
-    let key = FontCacheKey(font: font, direction: direction)
-    wordCacheLock.lock()
-    defer { wordCacheLock.unlock() }
-    var bucket = wordCacheBuckets[key] ?? [:]
-    if bucket.isEmpty && cache.count <= maxCachedWordsPerFont {
-        bucket = cache
-    } else if cache.count <= maxCachedWordsPerFont && bucket.count + (cache.count - initialCount) <= maxCachedWordsPerFont {
-        for (k, v) in cache where bucket[k] == nil {
-            bucket.updateValue(v, forKey: k)
-        }
-    } else {
-        // Keep the cache strictly bounded without retaining unbounded history.
-        bucket.removeAll(keepingCapacity: true)
-        for (k, v) in cache.prefix(maxCachedWordsPerFont) {
-            bucket.updateValue(v, forKey: k)
-        }
-    }
-    wordCacheBuckets[key] = bucket
-    if let index = wordCacheOrder.firstIndex(of: key) {
-        wordCacheOrder.remove(at: index)
-    }
-    wordCacheOrder.append(key)
-    while wordCacheOrder.count > maxCachedFonts {
-        let evicted = wordCacheOrder.removeFirst()
-        wordCacheBuckets.removeValue(forKey: evicted)
-    }
-}
-
 func baseAttributes(font: CTFont, direction: BaseDirection) -> CFDictionary {
     [
         kCTFontAttributeName: font,
@@ -225,12 +168,9 @@ func lineMeasurer(font: CTFont, direction: BaseDirection) -> LineMeasurer {
 
 public func fitLine(text: String, width: Double, font: CTFont, style: Style = .simple) -> LinePlan {
     let measurer = lineMeasurer(font: font, direction: .rtl)
-    var cache = loadWordCache(font: font, direction: .rtl)
-    let initialCount = cache.count
-    let plan = fitSlice(text, range: 0..<text.utf16.count, width: width, candidates: candidates(text, style),
-                        measurer: measurer, cache: &cache, verify: measurer.wordAdvance)
-    saveWordCache(cache, initialCount: initialCount, font: font, direction: .rtl)
-    return plan
+    var cache: [[UInt16]: Double?] = [:]
+    return fitSlice(text, range: 0..<text.utf16.count, width: width, candidates: candidates(text, style),
+                    measurer: measurer, cache: &cache, verify: measurer.wordAdvance)
 }
 
 private func visualOrder(_ line: CTLine, offsets: [Int?], origin: Int) -> [Int] {
@@ -283,13 +223,7 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
         lineAdvance: { advance(makePlainLine($0, base: base)) },
         wordAdvance: { checkedLine($0, font: font, fontHasTatweel: fontHasTatweel, base: base)?.advance }
     )
-    var cache = options != nil ? loadWordCache(font: font, direction: direction) : [:]
-    let initialCacheCount = cache.count
-    defer {
-        if options != nil {
-            saveWordCache(cache, initialCount: initialCacheCount, font: font, direction: direction)
-        }
-    }
+    var cache: [[UInt16]: Double?] = [:]
     return ranges.map { paragraphRange in
         let paragraph = source.slice(paragraphRange)
         let utf16 = paragraph as NSString
