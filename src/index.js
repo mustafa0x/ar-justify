@@ -1,7 +1,11 @@
-import { allocate, MAX_TATWEELS_PER_POINT } from "./allocate.js";
+import {
+  allocateRound,
+  MAX_TATWEELS_PER_POINT,
+  sortCandidates,
+} from "./allocate.js";
 import { builtinPatternSet, findKashidaPoints } from "./raqim.js";
 
-const CACHE_LIMIT = 4096;
+const CACHE_LIMIT = 16384;
 const caches = new WeakMap();
 const ranges = new WeakMap();
 const STYLE_PROPERTIES = [
@@ -48,19 +52,20 @@ function getCache(document) {
   return cache;
 }
 
-function measureTexts(element, styles, texts) {
+function measureTexts(element, styles, texts, results = new Map()) {
   const unique = [...new Set(texts)];
-  if (!unique.length) return new Map();
+  if (!unique.length) return results;
 
   const document = element.ownerDocument;
   const lang = element.closest("[lang]")?.lang || "";
   const prefix = `${lang}\0${typographyKey(styles)}\0`;
   const cache = getCache(document);
-  let missing = unique.filter((text) => !cache.has(prefix + text));
+  const missing = [];
 
-  if (cache.size + missing.length > CACHE_LIMIT) {
-    cache.clear();
-    missing = unique;
+  for (const text of unique) {
+    const cached = cache.get(prefix + text);
+    if (cached === undefined) missing.push(text);
+    else results.set(text, cached);
   }
 
   if (missing.length) {
@@ -88,19 +93,30 @@ function measureTexts(element, styles, texts) {
     const samples = missing.map((text) => {
       const sample = document.createElement("span");
       sample.textContent = text;
-      sample.style.display = "inline-block";
+      sample.style.display = "block";
+      sample.style.width = "max-content";
       tester.append(sample);
       return sample;
     });
 
     document.body.append(tester);
     missing.forEach((text, index) => {
-      cache.set(prefix + text, samples[index].getBoundingClientRect().width);
+      const width = samples[index].getBoundingClientRect().width;
+      results.set(text, width);
+      cache.set(prefix + text, width);
     });
     tester.remove();
+
+    if (cache.size > CACHE_LIMIT) {
+      let excess = cache.size - CACHE_LIMIT;
+      for (const key of cache.keys()) {
+        cache.delete(key);
+        if (--excess === 0) break;
+      }
+    }
   }
 
-  return new Map(unique.map((text) => [text, cache.get(prefix + text)]));
+  return results;
 }
 
 const MARKER = "data-ar-justify-kashida";
@@ -118,6 +134,61 @@ function getTokens(text) {
   }));
 }
 
+function candidateVariant(candidate, count) {
+  let variant = candidate.variants[count];
+  if (variant === undefined) {
+    variant = candidate.prefix + TATWEELS[count] + candidate.suffix;
+    candidate.variants[count] = variant;
+  }
+  return variant;
+}
+
+function allocateLines(element, styles, items, widthLimit) {
+  let activeItems = [];
+  for (const item of items) {
+    if (!item.candidates.length || item.width >= widthLimit - 0.5) continue;
+    activeItems.push({
+      active: sortCandidates(item.candidates),
+      counts: item.counts,
+      width: item.width,
+    });
+  }
+  if (!activeItems.length) return;
+
+  const widths = new Map();
+  for (let round = 1; round <= MAX_TATWEELS_PER_POINT && activeItems.length; round++) {
+    const toMeasure = [];
+    for (const item of activeItems) {
+      for (const candidate of item.active) {
+        if (round === 1) {
+          toMeasure.push(candidateVariant(candidate, 0), candidateVariant(candidate, 1));
+        } else {
+          toMeasure.push(candidateVariant(candidate, round));
+        }
+      }
+    }
+    measureTexts(element, styles, toMeasure, widths);
+
+    const nextItems = [];
+    for (const item of activeItems) {
+      const result = allocateRound(
+        item.active,
+        widths,
+        item.width,
+        widthLimit,
+        round,
+        item.counts,
+      );
+      if (result.active.length && result.width < widthLimit - 0.5) {
+        item.active = result.active;
+        item.width = result.width;
+        nextItems.push(item);
+      }
+    }
+    activeItems = nextItems;
+  }
+}
+
 function analyze(text, style) {
   const tokens = getTokens(text);
   const candidates = [];
@@ -132,15 +203,14 @@ function analyze(text, style) {
 
     const word = text.slice(token.start, token.end);
     const relativeOffset = point.offset - token.start;
+    const prefix = word.slice(0, relativeOffset);
+    const suffix = word.slice(relativeOffset);
     candidates.push({
       ...point,
       tokenIndex,
-      variants: TATWEELS.map(
-        (tatweels) =>
-          word.slice(0, relativeOffset) +
-          tatweels +
-          word.slice(relativeOffset),
-      ),
+      prefix,
+      suffix,
+      variants: [word, prefix + TATWEELS[1] + suffix],
     });
   }
 
@@ -436,7 +506,6 @@ export function justifyArabic(element, options) {
           return;
         }
 
-        const eligible = [];
         for (const candidate of analysis.candidates) {
           const lineIndex = natural.tokenLines[candidate.tokenIndex];
           if (
@@ -447,22 +516,16 @@ export function justifyArabic(element, options) {
           }
 
           natural.lines[lineIndex].candidates.push(candidate);
-          eligible.push(...candidate.variants);
         }
 
-        const widths = measureTexts(element, styles, eligible);
         const counts = new Map();
-
-        for (const line of natural.lines) {
-          if (!line.candidates.length) continue;
-          const width =
-            styles.direction === "rtl"
-              ? edges.right - line.left
-              : line.right - edges.left;
-          for (const [offset, count] of allocate(line.candidates, widths, width, widthLimit)) {
-            counts.set(offset, count);
-          }
-        }
+        const isRtl = styles.direction === "rtl";
+        const lineItems = natural.lines.map((line) => ({
+          candidates: line.candidates,
+          counts,
+          width: isRtl ? edges.right - line.left : line.right - edges.left,
+        }));
+        allocateLines(element, styles, lineItems, widthLimit);
 
         if (!counts.size) return;
 
