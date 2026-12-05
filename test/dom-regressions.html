@@ -110,6 +110,35 @@
     ctrl.destroy();
   }
 
+  // 4. Marker insertion/removal must keep caller Text nodes connected and preserve live Ranges.
+  {
+    const p = document.createElement("p");
+    p.dir = "rtl";
+    p.style.cssText = 'width: 140px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+    p.textContent = "بسم الله";
+    stage.replaceChildren(p);
+    const textNode = p.firstChild;
+    const range = document.createRange();
+    range.setStart(textNode, 1);
+    range.setEnd(textNode, 6);
+    const ctrl = justifyArabic(p, { justifyLastLine: true });
+    const connectedDuring = textNode.isConnected;
+    const textDuring = range.toString();
+    ctrl.destroy();
+    const preservedAfter =
+      textNode.isConnected &&
+      p.firstChild === textNode &&
+      range.startContainer === textNode &&
+      range.startOffset === 1 &&
+      range.endContainer === textNode &&
+      range.endOffset === 6;
+    check(
+      "live-range-preserved",
+      connectedDuring && textDuring === "سم ال" && preservedAfter,
+      `connectedDuring=${connectedDuring} textDuring=${JSON.stringify(textDuring)} start=${range.startContainer.nodeName}:${range.startOffset} end=${range.endContainer.nodeName}:${range.endOffset}`,
+    );
+  }
+
   document.querySelector("output").textContent = failures.length
     ? `FAIL (${failures.join("; ")})`
     : "PASS";

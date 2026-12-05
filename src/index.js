@@ -420,42 +420,8 @@ function detectLines(element, tokens) {
 }
 
 function removeMarkers(element) {
-  const markers = element.querySelectorAll(`[${MARKER}]`);
-  if (!markers.length) return;
-
-  const parents = new Set();
-  for (const marker of markers) {
-    if (marker.parentNode) parents.add(marker.parentNode);
-    marker.remove();
-  }
-
-  for (const parent of parents) {
-    let child = parent.firstChild;
-    while (child) {
-      if (child.nodeType === 3) {
-        let next = child.nextSibling;
-        if (next && next.nodeType === 3) {
-          const parts = [child.data];
-          while (next && next.nodeType === 3) {
-            parts.push(next.data);
-            const merged = next;
-            next = next.nextSibling;
-            merged.remove();
-          }
-          child.data = parts.join("");
-        }
-        if (!child.data.length) {
-          const empty = child;
-          child = next;
-          empty.remove();
-        } else {
-          child = next;
-        }
-      } else {
-        child = child.nextSibling;
-      }
-    }
-  }
+  for (const marker of element.querySelectorAll(`[${MARKER}]`)) marker.remove();
+  element.normalize();
 }
 
 function insertMarkers(element, counts) {
@@ -463,37 +429,14 @@ function insertMarkers(element, counts) {
 
   const document = element.ownerDocument;
   const spans = textNodeSpans(element);
-  const byNode = new Map();
   for (const [offset, count] of [...counts].sort(
-    ([left], [right]) => left - right,
+    ([left], [right]) => right - left,
   )) {
     const [node, nodeOffset] = pointAt(spans, offset, true);
-    let list = byNode.get(node);
-    if (!list) {
-      list = [];
-      byNode.set(node, list);
-    }
-    list.push([nodeOffset, count]);
-  }
-
-  for (const [node, insertions] of byNode) {
-    const data = node.data;
-    const fragment = document.createDocumentFragment();
-    let cursor = 0;
-    for (const [nodeOffset, count] of insertions) {
-      if (nodeOffset > cursor) {
-        fragment.append(document.createTextNode(data.slice(cursor, nodeOffset)));
-      }
-      const marker = document.createElement("span");
-      marker.setAttribute(MARKER, TATWEELS[count]);
-      marker.setAttribute("aria-hidden", "true");
-      fragment.append(marker);
-      cursor = nodeOffset;
-    }
-    if (cursor < data.length) {
-      fragment.append(document.createTextNode(data.slice(cursor)));
-    }
-    node.replaceWith(fragment);
+    const marker = document.createElement("span");
+    marker.setAttribute(MARKER, TATWEELS[count]);
+    marker.setAttribute("aria-hidden", "true");
+    node.splitText(nodeOffset).before(marker);
   }
 }
 
