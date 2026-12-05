@@ -400,56 +400,19 @@ function detectLines(element, tokens) {
   }
 
   const spans = textNodeSpans(element);
-  const count = tokens.length;
-  const assignments = new Array(count);
-  const tokenLines = new Array(count);
+  const assignments = [];
+  const tokenLines = [];
 
   withRange(document, (range) => {
-    const probe = (index) => {
-      if (assignments[index] === undefined) {
-        const result = tokenLineAssignment(range, spans, lines, tokens[index]);
-        assignments[index] = result.assignment;
-        tokenLines[index] = result.line;
-      }
-      return tokenLines[index];
-    };
-
-    const avgPerLine = Math.max(2, Math.floor(count / lines.length));
-    let index = 0;
-
-    while (index < count) {
-      const line = probe(index);
-      if (line < 0) {
-        index++;
-        continue;
-      }
-
-      // Gallop forward from the estimated line length, then binary-search the boundary.
-      let low = index;
-      let step = avgPerLine;
-      let high = Math.min(count - 1, index + step);
-      while (high < count - 1 && probe(high) === line) {
-        low = high;
-        step <<= 1;
-        high = Math.min(count - 1, low + step);
-      }
-
-      if (probe(high) === line) {
-        low = high;
-      } else {
-        while (low + 1 < high) {
-          const middle = (low + high) >> 1;
-          if (probe(middle) === line) low = middle;
-          else high = middle;
-        }
-      }
-
-      const assignment = assignments[index];
-      for (let k = index + 1; k < low; k++) {
-        assignments[k] = assignment;
-        tokenLines[k] = line;
-      }
-      index = low + 1;
+    for (const token of tokens) {
+      const { assignment, line } = tokenLineAssignment(
+        range,
+        spans,
+        lines,
+        token,
+      );
+      assignments.push(assignment);
+      tokenLines.push(line);
     }
   });
 

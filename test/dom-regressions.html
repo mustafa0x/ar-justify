@@ -70,6 +70,26 @@
     ctrl2.destroy();
   }
 
+  // 2. Invisible (display:none) token between two tokens on the same line must stay unassigned.
+  {
+    const p = document.createElement("p");
+    p.dir = "rtl";
+    p.style.cssText = 'width: 197px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+    p.innerHTML =
+      'بسم <span style="display:none">مستمر</span> الله الرحمن الرحيم بسم الله الرحمن الرحيم بسم الله الرحمن الرحيم';
+    stage.replaceChildren(p);
+    const hidden = p.querySelector("span");
+    const ctrl = justifyArabic(p);
+    const hiddenMarkers = hidden.querySelectorAll("[data-ar-justify-kashida]").length;
+    const totalMarkers = p.querySelectorAll("[data-ar-justify-kashida]").length;
+    check(
+      "hidden-token-unassigned",
+      hiddenMarkers === 0 && totalMarkers > 0,
+      `hiddenMarkers=${hiddenMarkers} totalMarkers=${totalMarkers}`,
+    );
+    ctrl.destroy();
+  }
+
   document.querySelector("output").textContent = failures.length
     ? `FAIL (${failures.join("; ")})`
     : "PASS";
