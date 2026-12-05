@@ -117,6 +117,19 @@ class ProseTest {
         }
     }
 
+    @Test fun longParagraphWithRepeatedMovedBreaksMatchesExactSlices() {
+        val text = "ب".repeat(200)
+        val target = 60.0
+        val paragraph = justifyArabic(text, target, naskhPaint).single()
+        assertFalse(paragraph.useNativeLayout)
+        assertEquals(text, paragraph.lines.joinToString("") { it.displayText(text).text })
+        assertTrue(paragraph.lines.size >= 40)
+        for (plan in paragraph.lines) {
+            assertTrue(plan.insertions.isEmpty())
+            assertTrue(makeLineLayout(plan, text, naskhPaint)!!.getLineWidth(0) <= target)
+        }
+    }
+
     @Test fun softWrapKeepsMarkedSpaceTogether() {
         val text = "ب \u0651ب"
         val paragraph = justifyArabic(text, 40.0, naskhPaint).single()
