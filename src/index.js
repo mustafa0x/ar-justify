@@ -746,7 +746,7 @@ export function layoutArabicPoem(poem, options) {
     poem.dataset.layout = "stacked";
   }
 
-  function justifyHemistichs(hemistichs, texts, styles, style) {
+  function justifyHemistichs(hemistichs, texts, style) {
     // Phase 1 (write): clear old markers and reset alignment before reading geometry.
     const sameElements =
       hemistichStates.length === hemistichs.length &&
@@ -768,8 +768,8 @@ export function layoutArabicPoem(poem, options) {
       state.element.style.textAlign = "start";
     }
 
-    // Phase 2 (read): measure all hemistichs in one layout pass and gather line items.
-    const lineItems = [];
+    // Phase 2 (read): measure all hemistichs in one layout pass and group line items by font/lang.
+    const groups = new Map();
     const prepared = [];
 
     for (let index = 0; index < hemistichStates.length; index++) {
@@ -798,9 +798,15 @@ export function layoutArabicPoem(poem, options) {
 
       const counts = new Map();
       const elIsRtl = elStyles.direction === "rtl";
+      const key = `${element.closest("[lang]")?.lang || ""}\0${typographyKey(elStyles)}`;
+      let group = groups.get(key);
       for (const line of natural.lines) {
         if (!line.candidates.length) continue;
-        lineItems.push({
+        if (!group) {
+          group = { element, styles: elStyles, items: [] };
+          groups.set(key, group);
+        }
+        group.items.push({
           candidates: line.candidates,
           counts,
           width: elIsRtl ? edges.right - line.left : line.right - edges.left,
@@ -810,8 +816,10 @@ export function layoutArabicPoem(poem, options) {
       prepared.push({ element, analysis: state.analysis, natural, counts });
     }
 
-    // Phase 3 (batched measure + write): allocate across all hemistichs, then insert markers.
-    allocateLines(hemistichs[0], styles, lineItems);
+    // Phase 3 (batched measure + write): allocate per typography/lang group, then insert markers.
+    for (const group of groups.values()) {
+      allocateLines(group.element, group.styles, group.items);
+    }
     const inserted = [];
     for (const item of prepared) {
       if (item.counts.size) {
@@ -888,7 +896,7 @@ export function layoutArabicPoem(poem, options) {
 
       if (!sameElements) clearHemistichs();
       if (force || !sameElements || renderKey !== nextRenderKey) {
-        justifyHemistichs(hemistichs, texts, styles, style);
+        justifyHemistichs(hemistichs, texts, style);
         renderKey = nextRenderKey;
       }
 
