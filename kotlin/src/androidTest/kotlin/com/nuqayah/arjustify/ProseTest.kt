@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -286,6 +287,33 @@ class ProseTest {
                     val expected = makeLineLayout(plan, sample, p, dir)!!.getLineWidth(0).toDouble()
                     assertEquals("$sample ($dir)", expected, measurer.lineAdvance(sample)!!, 0.0)
                 }
+            }
+        }
+    }
+
+    @Test fun ltrBehWithJoinerMeasurementMatchesStaticLayout() {
+        val text = "ب\u200D"
+        val plan = LinePlan(SourceRange(0, text.length), emptyList(), 0.0, emptyList())
+        val expected = makeLineLayout(plan, text, naskhPaint, BaseDirection.LTR)!!.getLineWidth(0).toDouble()
+        val actual = lineMeasurer(naskhPaint, BaseDirection.LTR).lineAdvance(text)!!
+        assertEquals(expected, actual, 0.0)
+    }
+
+    @Test fun negativeWordSpacingMeasurementAgreesWithMakeLineLayout() {
+        if (Build.VERSION.SDK_INT < 29) return
+        val roboto = TextPaint(paint).apply {
+            typeface = Typeface.createFromFile("/system/fonts/Roboto-Regular.ttf")
+            wordSpacing = -measureText("a ") * 1.5f
+        }
+        val text = "a a a"
+        val measured = lineMeasurer(roboto, BaseDirection.LTR).lineAdvance(text)
+        val plan = LinePlan(SourceRange(0, text.length), emptyList(), 0.0, emptyList())
+        val drawn = makeLineLayout(plan, text, roboto, BaseDirection.LTR)?.getLineWidth(0)?.toDouble()
+        assertEquals(drawn, measured)
+        val paragraph = justifyArabic(text, 100.0, roboto, ProseOptions(direction = BaseDirection.LTR)).single()
+        if (!paragraph.useNativeLayout) {
+            for (line in paragraph.lines) {
+                assertNotNull(makeLineLayout(line, text, roboto, BaseDirection.LTR))
             }
         }
     }
