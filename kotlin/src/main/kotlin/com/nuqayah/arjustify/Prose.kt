@@ -30,10 +30,9 @@ data class ParagraphPlan(val sourceRange: SourceRange, val lines: List<LinePlan>
 
 internal val hardBreaks = Regex("""\r\n|[\r\n\u000B\u000C\u0085\u2028\u2029]""")
 private fun layout(
-    text: CharSequence, paint: TextPaint, width: Int, direction: BaseDirection,
-    start: Int = 0, end: Int = text.length
+    text: CharSequence, paint: TextPaint, width: Int, direction: BaseDirection, start: Int = 0
 ): StaticLayout =
-    StaticLayout.Builder.obtain(text, start, end, paint, width)
+    StaticLayout.Builder.obtain(text, start, text.length, paint, width)
         .setTextDirection(if (direction == BaseDirection.RTL) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
         .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
         .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
@@ -154,31 +153,11 @@ internal fun layoutParagraphs(
         val origin = paragraphRange.start
         val paragraph = text.substring(origin, paragraphRange.end)
         var natural = layout(paragraph, paint, breakWidth, direction)
-        var naturalEnd = paragraph.length
-        var needsWindow = false
-        var lastLineSpan = 32
         val original = bidi(paragraph, direction)
         val remaining = (if (options?.enableKashidas == true) candidates(paragraph, options.style) else emptyList()).listIterator()
         val lines = mutableListOf<LinePlan>()
         val graphemes = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(paragraph) }
         var start = 0
-        fun rebuildWindow(from: Int) {
-            var windowSize = maxOf(32, lastLineSpan * 4)
-            while (true) {
-                var candidateEnd = if (windowSize >= paragraph.length - from) paragraph.length else from + windowSize
-                if (candidateEnd < paragraph.length && !graphemes.isBoundary(candidateEnd)) {
-                    val nextBoundary = graphemes.following(candidateEnd)
-                    candidateEnd = if (nextBoundary == BreakIterator.DONE) paragraph.length else nextBoundary
-                }
-                val candidate = layout(paragraph, paint, breakWidth, direction, start = from, end = candidateEnd)
-                if (candidateEnd == paragraph.length || candidate.lineCount >= 3) {
-                    natural = candidate
-                    naturalEnd = candidateEnd
-                    return
-                }
-                windowSize = minOf(paragraph.length - from, windowSize * 2)
-            }
-        }
         fun displayEnd(end: Int): Int {
             var visible = end
             if (end < paragraph.length) {
@@ -192,10 +171,6 @@ internal fun layoutParagraphs(
         }
 
         do {
-            if (needsWindow || (naturalEnd < paragraph.length && natural.getLineForOffset(start) >= natural.lineCount - 2)) {
-                rebuildWindow(start)
-                needsWindow = false
-            }
             val suggested = natural.getLineEnd(natural.getLineForOffset(start))
             var end = suggested
             if (!graphemes.isBoundary(end)) {
@@ -228,10 +203,9 @@ internal fun layoutParagraphs(
                 insertions = plan.insertions.map { it.copy(offset = origin + it.offset) },
                 gaps = plan.gaps.map { (r, extra) -> WordGap(SourceRange(origin + r.start, origin + r.end), extra) }
             )
-            lastLineSpan = maxOf(1, end - start)
             start = end
             if (end != suggested && end < paragraph.length) {
-                needsWindow = true
+                natural = layout(paragraph, paint, breakWidth, direction, start = end)
             }
         } while (start < paragraph.length)
         ParagraphPlan(paragraphRange, lines, useNativeLayout = false)

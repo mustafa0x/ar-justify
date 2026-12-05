@@ -317,4 +317,23 @@ class ProseTest {
             }
         }
     }
+
+    @Test fun movedBreakRebreaksUsingFullRemainderContext() {
+        val text = "ب".repeat(6) + " " + "aa.".repeat(20) + "aa@aa"
+        val target = 60.0
+        val paragraph = justifyArabic(text, target, naskhPaint, ProseOptions(direction = BaseDirection.LTR)).single()
+        assertFalse(paragraph.useNativeLayout)
+        val firstEnd = paragraph.lines[0].sourceRange.end
+        assertEquals(4, firstEnd)
+        val fullRemainder = StaticLayout.Builder.obtain(text, firstEnd, text.length, naskhPaint, target.toInt())
+            .setTextDirection(TextDirectionHeuristics.LTR)
+            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+            .build()
+        // Line 1 (after the moved break at 4) starts at 4 ("بب"), line 2 starts at 7 ("aa.aa....")
+        val secondLineStart = fullRemainder.getLineEnd(0)
+        val expectedThirdEnd = fullRemainder.getLineEnd(1)
+        assertEquals(secondLineStart, paragraph.lines[2].sourceRange.start)
+        assertEquals(expectedThirdEnd, paragraph.lines[2].sourceRange.end)
+    }
 }
