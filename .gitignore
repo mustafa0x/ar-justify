@@ -4,6 +4,7 @@ node_modules
 
 /test/build/
 
+/.build/
 /swift/.build/
 /kotlin/.gradle/
 /kotlin/.kotlin/
