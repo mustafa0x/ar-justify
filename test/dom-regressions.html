@@ -388,6 +388,34 @@
     }
   }
 
+  // 12. Author CSS `span { width: 2em }` must not distort measurement spans (fixed by width: max-content).
+  {
+    const styleEl = document.createElement("style");
+    styleEl.textContent = "span { width: 2em; }";
+    document.head.append(styleEl);
+    const p = document.createElement("p");
+    p.dir = "rtl";
+    p.lang = "ar-x-span-width";
+    p.style.cssText = 'width: 140px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+    p.textContent = "بسم الله";
+    stage.replaceChildren(p);
+    let ctrl;
+    try {
+      ctrl = justifyArabic(p, { justifyLastLine: true });
+      const lengths = [...p.querySelectorAll("[data-ar-justify-kashida]")].map(
+        (m) => m.getAttribute("data-ar-justify-kashida").length,
+      );
+      check(
+        "author-span-width",
+        lengths.length === 2 && lengths[0] === 6 && lengths[1] === 6,
+        `lengths=${lengths.join(",")}`,
+      );
+    } finally {
+      ctrl?.destroy();
+      styleEl.remove();
+    }
+  }
+
   document.querySelector("output").textContent = failures.length
     ? `FAIL (${failures.join("; ")})`
     : "PASS";
