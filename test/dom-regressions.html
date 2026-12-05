@@ -81,21 +81,6 @@
       `before=${statusBefore} after=${statusAfterMount} events=${events}`,
     );
     ctrl.destroy();
-
-    // When fonts are already loaded and no new load starts, don't fire a redundant refresh.
-    const poem2 = document.createElement("div");
-    poem2.className = "loaded-poem";
-    poem2.setAttribute("data-ar-poem", "");
-    poem2.setAttribute("dir", "rtl");
-    poem2.innerHTML =
-      "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم بسم بسم</span></div>";
-    stage.replaceChildren(poem2);
-    let loadedEvents = 0;
-    poem2.addEventListener("ar-poem-layout", () => loadedEvents++);
-    const ctrl2 = layoutArabicPoem(poem2, { observe: false });
-    await nextFrames();
-    check("loaded-no-extra-refresh", loadedEvents === 1, `events=${loadedEvents}`);
-    ctrl2.destroy();
   }
 
   // 2. Invisible (display:none) token between two tokens on the same line must stay unassigned.
@@ -325,6 +310,31 @@
     await nextFrames();
     check(
       "poem-detached-mount",
+      ctrl.layout === "paired" && ctrl.metrics.markers > 0,
+      `layout=${ctrl.layout} markers=${ctrl.metrics.markers}`,
+    );
+    ctrl.destroy();
+  }
+
+  // 10. Hidden connected poem revealed in the same turn inside a fixed-width parent must refit.
+  {
+    await document.fonts.ready;
+    const parent = document.createElement("div");
+    parent.style.width = "700px";
+    const poem = document.createElement("div");
+    poem.className = "loaded-poem";
+    poem.setAttribute("data-ar-poem", "");
+    poem.setAttribute("dir", "rtl");
+    poem.hidden = true;
+    poem.innerHTML =
+      "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم بسم بسم</span></div>";
+    parent.append(poem);
+    stage.replaceChildren(parent);
+    const ctrl = layoutArabicPoem(poem);
+    poem.hidden = false;
+    await nextFrames();
+    check(
+      "poem-hidden-then-revealed",
       ctrl.layout === "paired" && ctrl.metrics.markers > 0,
       `layout=${ctrl.layout} markers=${ctrl.metrics.markers}`,
     );
