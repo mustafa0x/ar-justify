@@ -319,15 +319,53 @@ function detectLineRects(element) {
     range.selectNodeContents(element);
     return range.getClientRects();
   });
-  const markers = [...element.querySelectorAll(`[${MARKER}]`)];
+  const markers = element.querySelectorAll(`[${MARKER}]`);
   if (!markers.length) return groupRects(rects);
 
-  const rect_key = (rect) =>
-    `${rect.left},${rect.top},${rect.width},${rect.height}`;
-  const marker_rects = new Set(
-    markers.flatMap((marker) => [...marker.getClientRects()].map(rect_key)),
-  );
-  return groupRects([...rects].filter((rect) => !marker_rects.has(rect_key(rect))));
+  const byTop = new Map();
+  for (const marker of markers) {
+    for (const rect of marker.getClientRects()) {
+      let bucket = byTop.get(rect.top);
+      if (!bucket) {
+        bucket = [];
+        byTop.set(rect.top, bucket);
+      }
+      bucket.push(rect.left, rect.width, rect.height);
+    }
+  }
+
+  const lines = [];
+  for (const rect of rects) {
+    if (!rect.width || !rect.height) continue;
+    const bucket = byTop.get(rect.top);
+    if (bucket) {
+      let isMarker = false;
+      for (let i = 0; i < bucket.length; i += 3) {
+        if (
+          bucket[i] === rect.left &&
+          bucket[i + 1] === rect.width &&
+          bucket[i + 2] === rect.height
+        ) {
+          isMarker = true;
+          break;
+        }
+      }
+      if (isMarker) continue;
+    }
+    const line = lines.at(-1);
+    if (!line || Math.abs(line.top - rect.top) >= 1) {
+      lines.push({
+        top: rect.top,
+        left: rect.left,
+        right: rect.right,
+        candidates: [],
+      });
+    } else {
+      line.left = Math.min(line.left, rect.left);
+      line.right = Math.max(line.right, rect.right);
+    }
+  }
+  return lines;
 }
 
 function tokenLineAssignment(range, spans, lines, token) {
@@ -362,19 +400,56 @@ function detectLines(element, tokens) {
   }
 
   const spans = textNodeSpans(element);
-  const assignments = [];
-  const tokenLines = [];
+  const count = tokens.length;
+  const assignments = new Array(count);
+  const tokenLines = new Array(count);
 
   withRange(document, (range) => {
-    for (const token of tokens) {
-      const { assignment, line } = tokenLineAssignment(
-        range,
-        spans,
-        lines,
-        token,
-      );
-      assignments.push(assignment);
-      tokenLines.push(line);
+    const probe = (index) => {
+      if (assignments[index] === undefined) {
+        const result = tokenLineAssignment(range, spans, lines, tokens[index]);
+        assignments[index] = result.assignment;
+        tokenLines[index] = result.line;
+      }
+      return tokenLines[index];
+    };
+
+    const avgPerLine = Math.max(2, Math.floor(count / lines.length));
+    let index = 0;
+
+    while (index < count) {
+      const line = probe(index);
+      if (line < 0) {
+        index++;
+        continue;
+      }
+
+      // Gallop forward from the estimated line length, then binary-search the boundary.
+      let low = index;
+      let step = avgPerLine;
+      let high = Math.min(count - 1, index + step);
+      while (high < count - 1 && probe(high) === line) {
+        low = high;
+        step <<= 1;
+        high = Math.min(count - 1, low + step);
+      }
+
+      if (probe(high) === line) {
+        low = high;
+      } else {
+        while (low + 1 < high) {
+          const middle = (low + high) >> 1;
+          if (probe(middle) === line) low = middle;
+          else high = middle;
+        }
+      }
+
+      const assignment = assignments[index];
+      for (let k = index + 1; k < low; k++) {
+        assignments[k] = assignment;
+        tokenLines[k] = line;
+      }
+      index = low + 1;
     }
   });
 
