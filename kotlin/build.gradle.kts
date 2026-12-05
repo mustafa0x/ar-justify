@@ -1,5 +1,6 @@
 plugins {
     id("com.android.library") version "9.1.0"
+    `maven-publish`
 }
 
 android {
@@ -13,6 +14,24 @@ android {
 
     sourceSets["test"].resources.srcDir("../test/fixtures")
     sourceSets["androidTest"].assets.srcDir("../test/fixtures")
+
+    publishing {
+        singleVariant("release")
+    }
+}
+
+publishing {
+    publications {
+        register<MavenPublication>("release") {
+            groupId = "com.github.mustafa0x"
+            artifactId = "ar-justify"
+            version = providers.gradleProperty("version").getOrElse("0.0.0-SNAPSHOT")
+
+            afterEvaluate {
+                from(components["release"])
+            }
+        }
+    }
 }
 
 dependencies {

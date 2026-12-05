@@ -99,6 +99,15 @@ layoutArabicPoem(poem, {
 
 Set `observe: false` when the application owns refresh timing. The controller exposes read-only `layout` and `metrics` properties.
 
+## Native packages
+
+- **SwiftPM:** Add `.package(url: "https://github.com/mustafa0x/ar-justify", exact: "0.2.5")` and depend on `.product(name: "ArJustify", package: "ar-justify")`.
+- **Android:** Add `maven("https://jitpack.io")` to your dependency repositories and use `implementation("com.github.mustafa0x:ar-justify:v0.2.5")`.
+
+If your app already breaks text into lines, use `fitLine` with its drawing font (Swift) or `TextPaint` (Kotlin). Kotlin's `fitLine` also accepts a `LineMeasurer` with separate callbacks for whole-line and word advances; return `null` if a variant can't be measured. The returned `LinePlan.insertions` gives UTF-16 offsets and tatweel counts. Swift's `hardBreaks` regex matches the paragraph separators used by the library, treating CRLF as one separator.
+
+See [Using the native ports](docs/native-ports.md) for prose and poetry layout.
+
 ## Performance
 
 Text analysis is reused while the source is unchanged. Widths are measured in batches, cached by typography, and cleared when fonts finish loading. After marker insertion, line stability is rechecked at visual line boundaries instead of remeasuring every word. The poetry observer coalesces resizes into one animation frame and skips refitting when its effective column width did not change.

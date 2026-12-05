@@ -1,0 +1,4 @@
+jdk:
+  - openjdk21
+install:
+  - ./kotlin/gradlew -p kotlin -Pversion="$VERSION" publishToMavenLocal
