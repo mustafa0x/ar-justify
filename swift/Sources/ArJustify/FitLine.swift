@@ -115,14 +115,23 @@ func allocate(_ points: [Point], natural: Double, target: Double,
 
 func fitSlice(_ text: String, range: Range<Int>, width: Double, candidates: [Candidate],
               measurer: LineMeasurer, cache: inout [[UInt16]: Double?],
+              natural: Double? = nil,
               verify: ((String) -> Double?)? = nil) -> LinePlan {
     let source = text as NSString
-    let slice = source.slice(range)
-    guard let natural = measurer.lineAdvance(slice), natural.isFinite else {
-        return LinePlan(sourceRange: range, insertions: [], residualWidth: 0, gaps: [])
+    let naturalAdvance: Double
+    if let provided = natural {
+        guard provided.isFinite else {
+            return LinePlan(sourceRange: range, insertions: [], residualWidth: 0, gaps: [])
+        }
+        naturalAdvance = provided
+    } else {
+        guard let measured = measurer.lineAdvance(source.slice(range)), measured.isFinite else {
+            return LinePlan(sourceRange: range, insertions: [], residualWidth: 0, gaps: [])
+        }
+        naturalAdvance = measured
     }
-    let unchanged = LinePlan(sourceRange: range, insertions: [], residualWidth: max(0, width - natural), gaps: [])
-    if candidates.isEmpty || natural >= width - 0.5 { return unchanged }
+    let unchanged = LinePlan(sourceRange: range, insertions: [], residualWidth: max(0, width - naturalAdvance), gaps: [])
+    if candidates.isEmpty || naturalAdvance >= width - 0.5 { return unchanged }
 
     var words: [Int: (String, String)] = [:]
     let points = candidates.map { candidate in
@@ -131,7 +140,7 @@ func fitSlice(_ text: String, range: Range<Int>, width: Double, candidates: [Can
         words[point.offset] = (source.slice(token.lowerBound..<point.offset), source.slice(point.offset..<token.upperBound))
         return point
     }
-    let insertions = allocate(points, natural: natural, target: width) { point, count in
+    let insertions = allocate(points, natural: naturalAdvance, target: width) { point, count in
         let (before, after) = words[point.offset]!
         let variant = before + String(repeating: "ـ", count: count) + after
         let key = Array(variant.utf16)
@@ -144,7 +153,7 @@ func fitSlice(_ text: String, range: Range<Int>, width: Double, candidates: [Can
 
     let proposed = LinePlan(sourceRange: range, insertions: insertions, residualWidth: 0, gaps: [])
     guard let verified = (verify ?? measurer.lineAdvance)(proposed.displayText(in: text).text),
-          verified > natural && verified <= width else { return unchanged }
+          verified > naturalAdvance && verified <= width else { return unchanged }
     return LinePlan(sourceRange: range, insertions: insertions, residualWidth: width - verified, gaps: [])
 }
 

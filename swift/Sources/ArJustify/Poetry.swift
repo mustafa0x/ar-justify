@@ -48,33 +48,66 @@ public func layoutArabicPoem(verses: [Verse], width: Double, font: CTFont,
     let fontSize = Double(CTFontGetSize(font))
     let gutter = options.gutterEm * fontSize
     let availableColumn = (width - gutter) / 2
-    let measurer = lineMeasurer(font: font, direction: .rtl)
-    let naturalWidths = verses.flatMap { [$0.sadr, $0.ajz] }.compactMap { text -> Double? in
-        let range = NSRange(location: 0, length: text.utf16.count)
-        guard hardBreaks.firstMatch(in: text, range: range) == nil else { return nil }
-        return measurer.lineAdvance(text)
+    let base = baseAttributes(font: font, direction: .rtl)
+    let fontHasTatweel = hasTatweelGlyph(font)
+    let measurer = LineMeasurer(
+        lineAdvance: { advance(makePlainLine($0, base: base)) },
+        wordAdvance: { checkedLine($0, font: font, fontHasTatweel: fontHasTatweel, base: base)?.advance }
+    )
+    var naturalCache: [[UInt16]: (line: CTLine, advance: Double)] = [:]
+    var naturalEntries: [(line: CTLine, advance: Double)] = []
+    naturalEntries.reserveCapacity(verses.count * 2)
+    var widest = -Double.infinity
+    var canPair = !verses.isEmpty
+    for verse in verses where canPair {
+        for text in [verse.sadr, verse.ajz] {
+            let range = NSRange(location: 0, length: text.utf16.count)
+            guard hardBreaks.firstMatch(in: text, range: range) == nil else {
+                canPair = false
+                break
+            }
+            let key = Array(text.utf16)
+            let entry: (line: CTLine, advance: Double)
+            if let cached = naturalCache[key] {
+                entry = cached
+            } else {
+                let line = makePlainLine(text, base: base)
+                entry = (line, advance(line))
+                naturalCache[key] = entry
+            }
+            if !(entry.advance <= availableColumn) {
+                canPair = false
+                break
+            }
+            naturalEntries.append(entry)
+            if entry.advance > widest { widest = entry.advance }
+        }
     }
-    if naturalWidths.count == verses.count * 2, let widest = naturalWidths.max(), widest <= availableColumn {
+    if canPair {
         let column = min(widest + max(0, options.stretchEm) * fontSize, availableColumn)
         var cache: [[UInt16]: Double?] = [:]
-        func half(_ text: String) -> HalfLayout {
+        func half(_ text: String, _ natural: (line: CTLine, advance: Double)) -> HalfLayout {
             let range = 0..<text.utf16.count
+            var verifiedLine: CTLine?
             let line = fitSlice(text, range: range, width: column, candidates: candidates(text, options.style),
-                                measurer: measurer, cache: &cache, verify: measurer.wordAdvance)
-            let fallback: Bool
-            if line.insertions.isEmpty {
-                fallback = false
-            } else {
-                let original = CTLineCreateWithAttributedString(
-                    attributed(DisplayText(text: text, gaps: []), font: font, direction: .rtl))
-                fallback = !preservesOrder(original, isolated: makeLine(line, in: text, font: font), plan: line)
-            }
+                                measurer: measurer, cache: &cache, natural: natural.advance,
+                                verify: { decorated in
+                                    guard let built = checkedLine(decorated, font: font, fontHasTatweel: fontHasTatweel, base: base) else {
+                                        return nil
+                                    }
+                                    verifiedLine = built.line
+                                    return built.advance
+                                })
+            let fallback = !line.insertions.isEmpty && !preservesOrder(natural.line, isolated: verifiedLine!, plan: line)
             return HalfLayout(alignment: .start, paragraphs: [
                 ParagraphPlan(sourceRange: range, lines: fallback ? [] : [line], useNativeLayout: fallback)
             ])
         }
         return PoemLayout(mode: .paired, columnWidth: column, gutterWidth: gutter,
-                          verses: verses.map { VerseLayout(sadr: half($0.sadr), ajz: half($0.ajz)) })
+                          verses: verses.enumerated().map { i, verse in
+                              VerseLayout(sadr: half(verse.sadr, naturalEntries[i * 2]),
+                                          ajz: half(verse.ajz, naturalEntries[i * 2 + 1]))
+                          })
     }
 
     func stacked(_ text: String, alignment: RTLEdge) -> HalfLayout {

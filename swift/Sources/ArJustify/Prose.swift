@@ -217,13 +217,18 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
     }
     ranges.append(start..<source.length)
     let direction = options?.direction ?? .rtl
-    let measurer = lineMeasurer(font: font, direction: direction)
+    let base = baseAttributes(font: font, direction: direction)
+    let fontHasTatweel = hasTatweelGlyph(font)
+    let measurer = LineMeasurer(
+        lineAdvance: { advance(makePlainLine($0, base: base)) },
+        wordAdvance: { checkedLine($0, font: font, fontHasTatweel: fontHasTatweel, base: base)?.advance }
+    )
     var cache: [[UInt16]: Double?] = [:]
     return ranges.map { paragraphRange in
         let paragraph = source.slice(paragraphRange)
         let utf16 = paragraph as NSString
         let typesetter = CTTypesetterCreateWithAttributedString(
-            attributed(DisplayText(text: paragraph, gaps: []), font: font, direction: direction))
+            attributed(DisplayText(text: paragraph, gaps: []), base: base))
         var frozen: [(range: Range<Int>, next: Int)] = []
         var snapped = false
         var boundaries = [0]
@@ -264,17 +269,37 @@ func layoutParagraphs(text: String, width: Double, font: CTFont,
             let end = range.upperBound
             let expand = options.map { next < utf16.length || $0.justifyLastLine } ?? false
             let points = expand ? candidatesForLine(&remaining, range) : []
+            let naturalBuilt: (line: CTLine, advance: Double)? = range.isEmpty ? nil : {
+                let line = makePlainLine(utf16.slice(range), base: base)
+                return (line, advance(line))
+            }()
+            var verifiedBuilt: (line: CTLine, advance: Double)?
             var plan = fitSlice(paragraph, range: range, width: width, candidates: points,
-                                measurer: measurer, cache: &cache, verify: measurer.wordAdvance)
-            if expand, let spaced = expandedGaps(plan, in: paragraph, width: width, measure: {
-                advance(makeLine($0, in: paragraph, font: font, direction: direction))
-            }) {
-                plan = spaced
+                                measurer: measurer, cache: &cache,
+                                natural: naturalBuilt?.advance ?? 0,
+                                verify: { decorated in
+                                    guard let built = checkedLine(decorated, font: font, fontHasTatweel: fontHasTatweel, base: base) else {
+                                        return nil
+                                    }
+                                    verifiedBuilt = built
+                                    return built.advance
+                                })
+            var built = plan.insertions.isEmpty ? naturalBuilt : verifiedBuilt
+            if expand {
+                var spacedBuilt: (line: CTLine, advance: Double)?
+                if let spaced = expandedGaps(plan, in: paragraph, width: width, measure: { candidate in
+                    let line = CTLineCreateWithAttributedString(attributed(candidate.displayText(in: paragraph), base: base))
+                    let width = advance(line)
+                    spacedBuilt = (line, width)
+                    return width
+                }) {
+                    plan = spaced
+                    built = spacedBuilt
+                }
             }
-            if !range.isEmpty {
+            if let (isolated, isolatedAdvance) = built {
                 let original = contextualLine(cursor..<next)
-                let isolated = makeLine(plan, in: paragraph, font: font, direction: direction)
-                let isolationOverflows = advance(isolated) > width + 0.001 &&
+                let isolationOverflows = isolatedAdvance > width + 0.001 &&
                     advance(end == next ? original : contextualLine(range)) <= width + 0.001
                 if isolationOverflows || !preservesOrder(original, isolated: isolated, plan: plan) {
                     if !snapped { return ParagraphPlan(sourceRange: paragraphRange, lines: [], useNativeLayout: true) }
