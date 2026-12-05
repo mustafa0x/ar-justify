@@ -88,27 +88,24 @@ func candidatesForLine(_ remaining: inout ArraySlice<Candidate>, _ range: Range<
 func allocate(_ points: [Point], natural: Double, target: Double,
               advance: (Point, Int) -> Double?) -> [Insertion] {
     let limit = target - 0.5
-    if points.isEmpty || natural >= limit { return [] }
-    var active: [(point: Point, width: Double?)] = points.sorted {
+    if points.isEmpty || !(natural <= limit) { return [] }
+    let ordered = points.sorted {
         $0.priority == $1.priority ? $0.offset > $1.offset : $0.priority > $1.priority
-    }.map { ($0, nil) }
+    }
     var width = natural
     var counts: [Int: Int] = [:]
     for round in 1...6 {
-        var next: [(point: Point, width: Double?)] = []
-        for entry in active {
-            guard let before = entry.width ?? advance(entry.point, round - 1),
-                  let after = advance(entry.point, round) else { continue }
+        var grew = false
+        for point in ordered where counts[point.offset, default: 0] == round - 1 {
+            guard let before = advance(point, round - 1), let after = advance(point, round) else { continue }
             let added = after - before
             if added > 0 && width + added <= limit {
                 width += added
-                counts[entry.point.offset] = round
-                next.append((entry.point, after))
-                if width >= limit { break }
+                counts[point.offset] = round
+                grew = true
             }
         }
-        if next.isEmpty || width >= limit { break }
-        active = next
+        if !grew { break }
     }
     return counts.keys.sorted().map { Insertion(offset: $0, count: counts[$0]!) }
 }
@@ -131,7 +128,7 @@ func fitSlice(_ text: String, range: Range<Int>, width: Double, candidates: [Can
         naturalAdvance = measured
     }
     let unchanged = LinePlan(sourceRange: range, insertions: [], residualWidth: max(0, width - naturalAdvance), gaps: [])
-    if candidates.isEmpty || naturalAdvance >= width - 0.5 { return unchanged }
+    if candidates.isEmpty || !(naturalAdvance <= width - 0.5) { return unchanged }
 
     var words: [Int: (String, String)] = [:]
     let points = candidates.map { candidate in

@@ -104,11 +104,35 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(calls, 0)
 
         var measured: [(Int, Int)] = []
-        let exact = allocate(points, natural: 10, target: 12.5) { point, count in
+        let stopped = allocate(points, natural: 10, target: 11.5) { point, count in
             measured.append((point.offset, count))
             return Double(5 + count * 2)
         }
-        XCTAssertEqual(exact, [Insertion(offset: 1, count: 1)])
-        XCTAssertEqual(measured.count, 2) // Only point 1 (count 0 and 1); point 3 is skipped once width == target - 0.5.
+        XCTAssertTrue(stopped.isEmpty)
+        XCTAssertEqual(measured.count, 4) // Only round 1 (0 and 1 for each point); rounds 2..6 do not run.
+    }
+
+    func testAllocateAndFitLineAllowSubUlpGrowthAtExactBudgetBoundary() {
+        let measurer = LineMeasurer(
+            lineAdvance: { ["بسم": 10.0, "بسـم": 10.25][$0] },
+            wordAdvance: { ["بسم": 1.0, "بسـم": 1.0.nextUp][$0] }
+        )
+        let plan = fitLine(text: "بسم", width: 10.5, measurer: measurer, style: .simple)
+        XCTAssertEqual(plan.insertions, [Insertion(offset: 2, count: 1)])
+        XCTAssertEqual(plan.residualWidth, 0.25)
+
+        let points = [Point(offset: 1, priority: 9), Point(offset: 3, priority: 4)]
+        let midRound = allocate(points, natural: 10.0, target: 12.5) { point, count in
+            if point.offset == 1 { return count == 0 ? 5.0 : (count == 1 ? 7.0 : nil) }
+            return count == 0 ? 1.0 : (count == 1 ? 1.0.nextUp : nil)
+        }
+        XCTAssertEqual(midRound, [Insertion(offset: 1, count: 1), Insertion(offset: 3, count: 1)])
+
+        let duplicateOffset = [Point(offset: 1, priority: 9), Point(offset: 1, priority: 4)]
+        let guarded = allocate(duplicateOffset, natural: 10.0, target: 30.0) { point, count in
+            if point.priority == 9 { return count <= 1 ? Double(10 + count * 2) : nil }
+            return count <= 2 ? Double(10 + count * 2) : nil
+        }
+        XCTAssertEqual(guarded, [Insertion(offset: 1, count: 2)])
     }
 }

@@ -77,11 +77,36 @@ class LayoutPolicyTest {
         assertEquals(0, calls)
 
         val measured = mutableListOf<Pair<Int, Int>>()
-        val exact = allocate(points, 10.0, 12.5) { point, count ->
+        val stopped = allocate(points, 10.0, 11.5) { point, count ->
             measured += point.offset to count
             5.0 + count * 2.0
         }
-        assertEquals(listOf(Insertion(1, 1)), exact)
-        assertEquals(2, measured.size)
+        assertTrue(stopped.isEmpty())
+        assertEquals(4, measured.size)
+    }
+
+    @Test fun allocateAndFitLineAllowSubUlpGrowthAtExactBudgetBoundary() {
+        val tiny = Math.nextUp(1.0)
+        val measurer = LineMeasurer(
+            lineAdvance = { mapOf("بسم" to 10.0, "بسـم" to 10.25)[it] },
+            wordAdvance = { mapOf("بسم" to 1.0, "بسـم" to tiny)[it] }
+        )
+        val plan = fitLine("بسم", 10.5, measurer, Style.SIMPLE)
+        assertEquals(listOf(Insertion(2, 1)), plan.insertions)
+        assertEquals(0.25, plan.residualWidth, 0.0)
+
+        val points = listOf(Point(1, 9), Point(3, 4))
+        val midRound = allocate(points, 10.0, 12.5) { point, count ->
+            if (point.offset == 1) when (count) { 0 -> 5.0; 1 -> 7.0; else -> null }
+            else when (count) { 0 -> 1.0; 1 -> tiny; else -> null }
+        }
+        assertEquals(listOf(Insertion(1, 1), Insertion(3, 1)), midRound)
+
+        val duplicateOffset = listOf(Point(1, 9), Point(1, 4))
+        val guarded = allocate(duplicateOffset, 10.0, 30.0) { point, count ->
+            if (point.priority == 9) if (count <= 1) 10.0 + count * 2.0 else null
+            else if (count <= 2) 10.0 + count * 2.0 else null
+        }
+        assertEquals(listOf(Insertion(1, 2)), guarded)
     }
 }
