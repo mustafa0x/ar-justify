@@ -58,7 +58,8 @@ function measureTexts(element, styles, texts, results = new Map()) {
 
   const document = element.ownerDocument;
   const lang = element.closest("[lang]")?.lang || "";
-  const prefix = `${lang}\0${typographyKey(styles)}\0`;
+  const zoom = element.currentCSSZoom ?? 1;
+  const prefix = `${lang}\0${zoom}\0${typographyKey(styles)}\0`;
   const cache = getCache(document);
   const missing = [];
 

@@ -341,6 +341,53 @@
     ctrl.destroy();
   }
 
+  // 11. Lazy measurement cache must not mix widths across different CSS zoom levels.
+  {
+    const tatweelCount = (el) =>
+      [...el.querySelectorAll("[data-ar-justify-kashida]")].reduce(
+        (sum, m) => sum + m.getAttribute("data-ar-justify-kashida").length,
+        0,
+      );
+    const p = document.createElement("p");
+    p.dir = "rtl";
+    p.lang = "ar-x-zoom";
+    p.style.cssText = 'width: 33px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+    p.textContent = "الله";
+    stage.replaceChildren(p);
+    let ctrl;
+    try {
+      ctrl = justifyArabic(p, { justifyLastLine: true });
+      const c1 = tatweelCount(p);
+      p.style.width = "60px";
+      document.body.style.zoom = ".8";
+      ctrl.refresh();
+      const c2 = tatweelCount(p);
+      // Compare against a cold cache at zoom .8 so zoom-level widths stay self-consistent.
+      const freshZoomed = document.createElement("p");
+      freshZoomed.dir = "rtl";
+      freshZoomed.lang = "ar-x-zoom-fresh";
+      freshZoomed.style.cssText = 'width: 60px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+      freshZoomed.textContent = "الله";
+      stage.append(freshZoomed);
+      const freshZoomCtrl = justifyArabic(freshZoomed, { justifyLastLine: true });
+      const expectedZoomed = tatweelCount(freshZoomed);
+      freshZoomCtrl.destroy();
+      freshZoomed.remove();
+
+      document.body.style.zoom = "1";
+      ctrl.refresh();
+      const c3 = tatweelCount(p);
+      check(
+        "zoom-cache-key",
+        c1 === 1 && c2 === expectedZoomed && c2 >= 5 && c3 === 6,
+        `counts=${c1},${c2},${c3} expectedZoomed=${expectedZoomed}`,
+      );
+    } finally {
+      document.body.style.zoom = "";
+      ctrl?.destroy();
+    }
+  }
+
   document.querySelector("output").textContent = failures.length
     ? `FAIL (${failures.join("; ")})`
     : "PASS";
