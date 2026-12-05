@@ -4,7 +4,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.icu.text.Bidi
 import android.icu.text.BreakIterator
-import android.os.Build
 import android.text.Layout
 import android.text.SpannableString
 import android.text.Spanned
@@ -13,7 +12,6 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.style.ReplacementSpan
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -44,12 +42,8 @@ private class GapSpan(private val width: Int) : ReplacementSpan() {
                       x: Float, top: Int, y: Int, bottom: Int, paint: Paint) = Unit
 }
 
-private fun positiveFinite(value: Float): Double =
-    value.toDouble().let { if (it.isFinite() && it > 0.0) it else 0.0 }
-
 private fun unwrapped(display: DisplayText, paint: TextPaint, direction: BaseDirection): StaticLayout? {
-    var gapWidth = 0
-    val text: CharSequence = if (display.gaps.isEmpty()) display.text else SpannableString(display.text).apply {
+    val text = if (display.gaps.isEmpty()) display.text else SpannableString(display.text).apply {
         // ReplacementSpan measures in whole pixels, including the original space.
         val space = paint.measureText(" ")
         var ideal = 0.0
@@ -60,30 +54,14 @@ private fun unwrapped(display: DisplayText, paint: TextPaint, direction: BaseDir
             setSpan(GapSpan(next - assigned), range.start, range.start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             assigned = next
         }
-        gapWidth = assigned
     }
-    val textSize = positiveFinite(paint.textSize)
-    val scaleX = maxOf(1.0, positiveFinite(abs(paint.textScaleX)))
-    val letterExtra = positiveFinite(paint.letterSpacing) * textSize
-    val wordExtra = if (Build.VERSION.SDK_INT >= 29) positiveFinite(paint.wordSpacing) else 0.0
-    val perChar = textSize * scaleX * 2.0 + letterExtra + wordExtra
-    val tabs = text.count { it == '\t' }
-    val estimate = ceil(perChar * text.length + 20.0 * tabs + maxOf(0, gapWidth))
-        .coerceIn(0.0, (Int.MAX_VALUE - 1).toDouble()).toInt() + 1
+    val width = ceil(Layout.getDesiredWidth(text, paint).toDouble() + 20.0 * text.count { it == '\t' })
+        .toInt().coerceIn(0, Int.MAX_VALUE - 1) + 1
+    fun fullLine(provisionalWidth: Int): StaticLayout? =
+        layout(text, paint, provisionalWidth, direction).takeIf { it.lineCount == 1 && it.getLineEnd(0) == text.length }
 
-    fun probe(provisionalWidth: Int): StaticLayout = layout(text, paint, provisionalWidth, direction)
-    fun fits(candidate: StaticLayout): Boolean = candidate.lineCount == 1 && candidate.getLineEnd(0) == text.length
-
-    val first = probe(estimate)
-    if (fits(first)) return first
-    val firstEnd = first.getLineEnd(0)
-    if (firstEnd > 0 && text[firstEnd - 1] == '\n') return null
-    val wider = (estimate.toLong() * 4).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    if (wider > estimate) {
-        val second = probe(wider)
-        if (fits(second)) return second
-    }
-    return if (wider < Int.MAX_VALUE) probe(Int.MAX_VALUE).takeIf(::fits) else null
+    // The estimate uses first-strong direction, not necessarily the drawing direction.
+    return fullLine(width) ?: fullLine((width.toLong() * 2).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
 }
 
 fun makeLineLayout(

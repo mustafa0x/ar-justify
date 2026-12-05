@@ -336,4 +336,29 @@ class ProseTest {
         assertEquals(secondLineStart, paragraph.lines[2].sourceRange.start)
         assertEquals(expectedThirdEnd, paragraph.lines[2].sourceRange.end)
     }
+
+    @Test fun rtlMakeLineLayoutDrawsWithinTargetCanvasWidth() {
+        val text = "بسم"
+        val plan = justifyArabic(text, 100.0, naskhPaint).single().lines.single()
+        val layout = makeLineLayout(plan, text, naskhPaint)!!
+        assertTrue("RTL right edge ${layout.getLineRight(0)} exceeds 100px canvas", layout.getLineRight(0) <= 100f)
+        val bitmap = Bitmap.createBitmap(100, layout.height, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.WHITE)
+        layout.draw(Canvas(bitmap))
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        bitmap.recycle()
+        assertTrue("RTL line drew off-canvas", pixels.count { it != Color.WHITE } > 10)
+    }
+
+    @Test fun negativeLetterSpacingFallsBackInProseAndStacksPoetry() {
+        val tight = TextPaint(paint).apply {
+            letterSpacing = -(Layout.getDesiredWidth("a a a", paint) - 0.5f) / (4f * textSize)
+        }
+        val paragraph = justifyArabic("a a a", 200.0, tight).single()
+        assertTrue(paragraph.useNativeLayout)
+        assertTrue(paragraph.lines.isEmpty())
+        val poem = layoutArabicPoem(listOf(Verse("a a a", "a")), 200.0, tight)
+        assertEquals(PoemMode.STACKED, poem.mode)
+    }
 }
