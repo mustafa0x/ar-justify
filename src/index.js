@@ -319,53 +319,15 @@ function detectLineRects(element) {
     range.selectNodeContents(element);
     return range.getClientRects();
   });
-  const markers = element.querySelectorAll(`[${MARKER}]`);
+  const markers = [...element.querySelectorAll(`[${MARKER}]`)];
   if (!markers.length) return groupRects(rects);
 
-  const byTop = new Map();
-  for (const marker of markers) {
-    for (const rect of marker.getClientRects()) {
-      let bucket = byTop.get(rect.top);
-      if (!bucket) {
-        bucket = [];
-        byTop.set(rect.top, bucket);
-      }
-      bucket.push(rect.left, rect.width, rect.height);
-    }
-  }
-
-  const lines = [];
-  for (const rect of rects) {
-    if (!rect.width || !rect.height) continue;
-    const bucket = byTop.get(rect.top);
-    if (bucket) {
-      let isMarker = false;
-      for (let i = 0; i < bucket.length; i += 3) {
-        if (
-          bucket[i] === rect.left &&
-          bucket[i + 1] === rect.width &&
-          bucket[i + 2] === rect.height
-        ) {
-          isMarker = true;
-          break;
-        }
-      }
-      if (isMarker) continue;
-    }
-    const line = lines.at(-1);
-    if (!line || Math.abs(line.top - rect.top) >= 1) {
-      lines.push({
-        top: rect.top,
-        left: rect.left,
-        right: rect.right,
-        candidates: [],
-      });
-    } else {
-      line.left = Math.min(line.left, rect.left);
-      line.right = Math.max(line.right, rect.right);
-    }
-  }
-  return lines;
+  const rect_key = (rect) =>
+    `${rect.left},${rect.top},${rect.width},${rect.height}`;
+  const marker_rects = new Set(
+    markers.flatMap((marker) => [...marker.getClientRects()].map(rect_key)),
+  );
+  return groupRects([...rects].filter((rect) => !marker_rects.has(rect_key(rect))));
 }
 
 function tokenLineAssignment(range, spans, lines, token) {
@@ -698,9 +660,7 @@ export function layoutArabicPoem(poem, options) {
 
   function justifyHemistichs(hemistichs, texts, style) {
     // Phase 1 (write): attach shared controllers, clear markers, and reset alignment.
-    const sameElements = sameHemistichs(hemistichs);
     const created = [];
-    if (!sameElements) clearHemistichs();
     hemistichRecords = hemistichs.map((element) => {
       const attached = attachController(element, { justifyLastLine: true, style });
       if (attached.created) created.push(attached.record);

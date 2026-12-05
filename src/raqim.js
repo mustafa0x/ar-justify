@@ -148,57 +148,34 @@ function splitGraphemes(text) {
 
   for (let index = 0; index < graphemes.length; index++) {
     const grapheme = graphemes[index];
-    const type = grapheme.type;
-    if (!isJoiningType(type)) continue;
-    const prevType = index > 0 ? graphemes[index - 1].type : NON_JOINING;
-    const nextType =
-      index + 1 < graphemes.length ? graphemes[index + 1].type : NON_JOINING;
-    const right =
-      type !== LEFT_JOINING &&
-      isJoiningType(prevType) &&
-      prevType !== RIGHT_JOINING;
-    const left =
-      type !== RIGHT_JOINING &&
-      isJoiningType(nextType) &&
-      nextType !== LEFT_JOINING;
-    const formIndex = right ? (left ? 2 : 3) : left ? 1 : 0;
+    const formIndex = formIndexOf(graphemes, index);
     grapheme.form = FORMS[formIndex];
     grapheme.key = grapheme.group * 4 + formIndex;
   }
   return graphemes;
 }
 
-function joinsLeft(graphemes, index) {
+function formIndexOf(graphemes, index) {
   const current = graphemes[index];
-  const next = graphemes[index + 1];
-  return Boolean(
-    isJoiningType(current.type) &&
-      current.type !== RIGHT_JOINING &&
-      next &&
-      isJoiningType(next.type) &&
-      next.type !== LEFT_JOINING,
-  );
-}
-
-function joinsRight(graphemes, index) {
-  const current = graphemes[index];
+  const type = current.type;
+  if (!isJoiningType(type)) return 0;
   const previous = graphemes[index - 1];
-  return Boolean(
-    isJoiningType(current.type) &&
-      current.type !== LEFT_JOINING &&
-      previous &&
-      isJoiningType(previous.type) &&
-      previous.type !== RIGHT_JOINING,
-  );
+  const next = graphemes[index + 1];
+  const right =
+    type !== LEFT_JOINING &&
+    previous &&
+    isJoiningType(previous.type) &&
+    previous.type !== RIGHT_JOINING;
+  const left =
+    type !== RIGHT_JOINING &&
+    next &&
+    isJoiningType(next.type) &&
+    next.type !== LEFT_JOINING;
+  return right ? (left ? 2 : 3) : left ? 1 : 0;
 }
 
 function formOf(graphemes, index) {
-  const right = joinsRight(graphemes, index);
-  const left = joinsLeft(graphemes, index);
-  if (right && left) return "medial";
-  if (right) return "final";
-  if (left) return "initial";
-  return "isolated";
+  return FORMS[formIndexOf(graphemes, index)];
 }
 
 function joinedRuns(graphemes) {
@@ -398,19 +375,12 @@ function parsePattern(line) {
     throw new SyntaxError("Weight outside the run at a boundary");
   }
   weights.length = tokens.length + 1;
-  const compiledTokens = tokens.map(compileToken);
-  const weightEntries = [];
-  for (let gap = 0; gap <= tokens.length; gap++) {
-    if (weights[gap]) weightEntries.push([gap, weights[gap]]);
-  }
   return {
-    compiledTokens,
-    floor: guardFloor(guard),
+    compiledTokens: tokens.map(compileToken),
     guard,
     leadingBoundary,
     tokens,
     trailingBoundary,
-    weightEntries,
     weights,
   };
 }
@@ -503,8 +473,8 @@ function resolveRun(graphemes, run, patterns) {
     if (startMin > startMax) continue;
 
     const compiledTokens = pattern.compiledTokens;
-    const weightEntries = pattern.weightEntries;
-    const distance = Math.abs(runLength - pattern.floor);
+    const weights = pattern.weights;
+    const distance = Math.abs(runLength - guardFloor(pattern.guard));
 
     for (let start = startMin; start <= startMax; start++) {
       let matched = true;
@@ -523,8 +493,9 @@ function resolveRun(graphemes, run, patterns) {
       }
       if (!matched) continue;
 
-      for (let w = 0; w < weightEntries.length; w++) {
-        const [gap, weight] = weightEntries[w];
+      for (let gap = 0; gap <= tokenCount; gap++) {
+        const weight = weights[gap];
+        if (!weight) continue;
         const point = start + gap - 1;
         if (point < 0 || point > runLength - 2) continue;
         priorities[point] = weight.suppress
