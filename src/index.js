@@ -500,6 +500,7 @@ export function justifyArabic(element, options) {
           analyzedStyle = style;
           analysis = analyze(text, style);
         }
+        if (!analysis.candidates.length) return;
 
         const styles = getComputedStyle(element);
         const widthLimit = contentWidth(element, styles);

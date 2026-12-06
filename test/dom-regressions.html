@@ -218,6 +218,33 @@
     controlCtrl.destroy();
   }
 
+  // A refresh can expose a join without changing textContent.
+  {
+    const p = document.createElement("p");
+    p.dir = "rtl";
+    p.style.cssText = 'width: 90px; font: 24px var(--test-font); margin: 0;';
+    p.innerHTML = "ب<span> </span>م";
+    const separator = p.querySelector("span");
+    const control = p.cloneNode();
+    control.textContent = "بم";
+    stage.replaceChildren(p, control);
+
+    const controlCtrl = justifyArabic(control, { justifyLastLine: true });
+    const expected = markerLengths(control).join(",");
+    const ctrl = justifyArabic(p, { justifyLastLine: true });
+    check("hidden-separator-fixture", expected !== "" && markers(p).length === 0,
+      `control=${expected}, initial=${markerLengths(p)}`);
+    separator.style.display = "none";
+    ctrl.refresh();
+    check("hidden-separator-refresh", markerLengths(p).join(",") === expected && p.textContent === "ب م",
+      `refreshed=${markerLengths(p)}, control=${expected}`);
+    separator.style.display = "";
+    ctrl.refresh();
+    check("shown-separator-refresh", markers(p).length === 0, "markers remained after the separator returned");
+    ctrl.destroy();
+    controlCtrl.destroy();
+  }
+
   // 3. Mixed-font poetry hemistichs must measure variants with each hemistich's own font/lang.
   {
     const poem = document.createElement("div");
