@@ -103,6 +103,53 @@
     ctrl.destroy();
   }
 
+  // 2b. Hidden text must not change visible allocation on a single justified line.
+  {
+    const p = document.createElement("p");
+    p.dir = "rtl";
+    p.style.cssText = 'width: 160px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+    const control = p.cloneNode();
+    p.innerHTML = 'بسم <span style="display:none">مستمر</span> الله';
+    const hidden = p.querySelector("span");
+    control.textContent = "بسم  الله";
+    stage.replaceChildren(p, control);
+
+    const range = document.createRange();
+    const isSingleLine = (el) => {
+      range.selectNodeContents(el);
+      const rects = [...range.getClientRects()].filter((r) => r.width && r.height);
+      return rects.length > 0 && rects.every((r) => Math.abs(r.top - rects[0].top) < 1);
+    };
+    check("hidden-token-single-line-fixture", isSingleLine(p) && isSingleLine(control));
+
+    const markerAttr = "data-ar-justify-kashida";
+    const visibleInsertions = (el) => {
+      let offset = 0;
+      const insertions = [];
+      // Skip the hidden subtree so offsets are in the control's text.
+      for (const node of el.childNodes) {
+        if (node === hidden) continue;
+        if (node.nodeType === Node.TEXT_NODE) offset += node.length;
+        else if (node.hasAttribute(markerAttr)) {
+          insertions.push(`${offset}:${node.getAttribute(markerAttr).length}`);
+        }
+      }
+      return insertions.join(",");
+    };
+    const ctrl = justifyArabic(p, { justifyLastLine: true });
+    const controlCtrl = justifyArabic(control, { justifyLastLine: true });
+    const hiddenMarkers = hidden.querySelectorAll(`[${markerAttr}]`).length;
+    const actual = visibleInsertions(p);
+    const expected = visibleInsertions(control);
+    check(
+      "hidden-token-single-line-allocation",
+      hiddenMarkers === 0 && expected !== "" && actual === expected,
+      `hiddenMarkers=${hiddenMarkers} visible=${actual} expected=${expected}`,
+    );
+    ctrl.destroy();
+    controlCtrl.destroy();
+  }
+
   // 3. Mixed-font poetry hemistichs must measure variants with each hemistich's own font/lang.
   {
     const poem = document.createElement("div");

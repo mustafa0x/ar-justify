@@ -353,11 +353,11 @@ function detectLines(element, tokens) {
   const document = element.ownerDocument;
   const lines = detectLineRects(element);
 
-  if (lines.length <= 1) {
+  if (lines.length === 0) {
     return {
       lines,
-      assignments: tokens.map(() => (lines.length ? "0" : "")),
-      tokenLines: tokens.map(() => (lines.length ? 0 : -1)),
+      assignments: tokens.map(() => ""),
+      tokenLines: tokens.map(() => -1),
     };
   }
 
