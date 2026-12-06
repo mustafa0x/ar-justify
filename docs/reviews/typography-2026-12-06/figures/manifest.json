@@ -1,0 +1,251 @@
+[
+  {
+    "file": "02-allah-ligature.png",
+    "source": "patterns/crops/quran-scheherazade-420-line1.png",
+    "processing": "Unchanged independently reviewed crop; coordinates in patterns/crops/manifest.json."
+  },
+  {
+    "file": "01b-three-sites.png",
+    "source": "patterns/crops/quran-scheherazade-420-line6.png",
+    "processing": "Unchanged independently reviewed crop; coordinates in patterns/crops/manifest.json."
+  },
+  {
+    "file": "03-short-word.png",
+    "source": "patterns/crops/quran-noto-naskh-260-line3.png",
+    "processing": "Unchanged independently reviewed crop; coordinates in patterns/crops/manifest.json."
+  },
+  {
+    "file": "01c-modern-word.png",
+    "source": "patterns/crops/modern-scheherazade-420-line2.png",
+    "processing": "Unchanged independently reviewed crop; coordinates in patterns/crops/manifest.json."
+  },
+  {
+    "file": "02b-final-yeh.png",
+    "source": "patterns/crops/hadith-noto-naskh-260-line2.png",
+    "processing": "Unchanged independently reviewed crop; coordinates in patterns/crops/manifest.json."
+  },
+  {
+    "file": "01-multiple-sites.png",
+    "source": "images/full-amiri-hadith-260.png",
+    "crops": [
+      [
+        "Plain CSS",
+        [
+          22,
+          966,
+          285,
+          1026
+        ]
+      ],
+      [
+        "simple",
+        [
+          324,
+          966,
+          587,
+          1026
+        ]
+      ],
+      [
+        "naskh",
+        [
+          22,
+          3801,
+          285,
+          3861
+        ]
+      ]
+    ],
+    "processing": "Unscaled pixel crops; Latin labels outside original pixels."
+  },
+  {
+    "file": "05-poetry-half.png",
+    "source": "images/matrix-amiri-poetry-900.png",
+    "crops": [
+      [
+        "Plain CSS",
+        [
+          141,
+          190,
+          436,
+          263
+        ]
+      ],
+      [
+        "simple",
+        [
+          1083,
+          190,
+          1378,
+          263
+        ]
+      ],
+      [
+        "naskh",
+        [
+          141,
+          518,
+          436,
+          591
+        ]
+      ],
+      [
+        "nastaliq",
+        [
+          1083,
+          518,
+          1378,
+          591
+        ]
+      ]
+    ],
+    "processing": "Unscaled pixel crops; Latin labels outside original pixels."
+  },
+  {
+    "file": "05b-poetry-underfill.png",
+    "source": "images/matrix-scheherazade-poetry-900.png",
+    "crops": [
+      [
+        "Plain CSS",
+        [
+          510,
+          110,
+          849,
+          192
+        ]
+      ],
+      [
+        "naskh",
+        [
+          510,
+          438,
+          849,
+          520
+        ]
+      ]
+    ],
+    "processing": "Unscaled pixel crops; Latin labels outside original pixels."
+  },
+  {
+    "file": "04-count-is-not-length.png",
+    "source": "images/direct-noto-naskh.png",
+    "crops": [
+      [
+        "Natural",
+        [
+          22,
+          119,
+          238,
+          247
+        ]
+      ],
+      [
+        "six",
+        [
+          766,
+          119,
+          982,
+          247
+        ]
+      ]
+    ],
+    "processing": "Unscaled crops, composed with external Latin labels."
+  },
+  {
+    "file": "04-count-is-not-length.png",
+    "source": "images/direct-amiri.png",
+    "crops": [
+      [
+        "Natural",
+        [
+          22,
+          119,
+          238,
+          247
+        ]
+      ],
+      [
+        "six",
+        [
+          766,
+          119,
+          982,
+          247
+        ]
+      ]
+    ],
+    "processing": "Unscaled crops, composed with external Latin labels."
+  },
+  {
+    "file": "04-count-is-not-length.png",
+    "source": "images/direct-scheherazade.png",
+    "crops": [
+      [
+        "Natural",
+        [
+          22,
+          119,
+          238,
+          247
+        ]
+      ],
+      [
+        "six",
+        [
+          766,
+          119,
+          982,
+          247
+        ]
+      ]
+    ],
+    "processing": "Unscaled crops, composed with external Latin labels."
+  },
+  {
+    "file": "04-count-is-not-length.png",
+    "source": "images/direct-noto-sans.png",
+    "crops": [
+      [
+        "Natural",
+        [
+          22,
+          119,
+          238,
+          247
+        ]
+      ],
+      [
+        "six",
+        [
+          766,
+          119,
+          982,
+          247
+        ]
+      ]
+    ],
+    "processing": "Unscaled crops, composed with external Latin labels."
+  },
+  {
+    "file": "02c-alternative-joins.png",
+    "source": "images/target-words-amiri.png",
+    "crop": [
+      0,
+      0,
+      1004,
+      756
+    ],
+    "processing": "Unscaled crop, original stress-control header preserved."
+  },
+  {
+    "file": "06-nastaliq-no-growth.png",
+    "source": "images/direct-noto-nastaliq.png",
+    "crop": [
+      0,
+      0,
+      1095,
+      738
+    ],
+    "processing": "Unscaled crop of first three direct controls."
+  }
+]
