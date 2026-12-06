@@ -140,22 +140,26 @@
     ctrl.destroy();
   }
 
-  // 2b. Hidden text must not change visible allocation on a single justified line.
-  {
+  // 2b. A boxless subtree must not affect joins or allocation in the rendered text.
+  for (const [name, before, after] of [
+    ["whole", "بسم ", " الله"],
+    ["prefix", "بسم ", "الله"],
+    ["inside", "بس", "م الله"],
+  ]) {
     const p = document.createElement("p");
     p.dir = "rtl";
     p.style.cssText = 'width: 160px; font: 24px var(--test-font); margin: 0;';
     const control = p.cloneNode();
-    p.innerHTML = 'بسم <span style="display:none">مستمر</span> الله';
+    p.innerHTML = `${before}<span style="display:none">مستمر</span>${after}`;
     const hidden = p.querySelector("span");
-    control.textContent = "بسم  الله";
+    control.textContent = before + after;
     stage.replaceChildren(p, control);
 
     const isSingleLine = (el) => {
       const tops = lineTops(el);
       return tops.length > 0 && tops.every((top) => Math.abs(top - tops[0]) < 1);
     };
-    check("hidden-token-single-line-fixture", isSingleLine(p) && isSingleLine(control) &&
+    check(`hidden-token-${name}-single-line-fixture`, isSingleLine(p) && isSingleLine(control) &&
       hidden.getClientRects().length === 0, "expected one line and an unrendered token");
 
     const visibleInsertions = (el) => {
@@ -173,12 +177,12 @@
     };
     const controlCtrl = justifyArabic(control, { justifyLastLine: true });
     const expected = visibleInsertions(control);
-    check("hidden-token-control-fixture", expected !== "", "control did not get markers");
+    check(`hidden-token-${name}-control-fixture`, expected !== "", "control did not get markers");
     const ctrl = justifyArabic(p, { justifyLastLine: true });
     const hiddenMarkers = markers(hidden).length;
     const actual = visibleInsertions(p);
     check(
-      "hidden-token-single-line-allocation",
+      `hidden-token-${name}-single-line-allocation`,
       hiddenMarkers === 0 && actual === expected,
       `hiddenMarkers=${hiddenMarkers} visible=${actual} expected=${expected}`,
     );

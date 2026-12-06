@@ -218,10 +218,14 @@ function analyze(text, style) {
   return { candidates, tokens };
 }
 
-function textNodeSpans(element) {
+function textNodeSpans(element, skipElement) {
   const walker = element.ownerDocument.createTreeWalker(
     element,
-    NodeFilter.SHOW_TEXT,
+    skipElement ? NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT : NodeFilter.SHOW_TEXT,
+    skipElement ? (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+      return skipElement(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    } : null,
   );
   const spans = [];
   let offset = 0;
@@ -349,7 +353,7 @@ function tokenLineAssignment(range, spans, lines, token) {
   };
 }
 
-function detectLines(element, tokens) {
+function detectLines(element, spans, tokens) {
   const document = element.ownerDocument;
   const lines = detectLineRects(element);
 
@@ -361,7 +365,6 @@ function detectLines(element, tokens) {
     };
   }
 
-  const spans = textNodeSpans(element);
   const assignments = [];
   const tokenLines = [];
 
@@ -386,11 +389,7 @@ function removeMarkers(element) {
   element.normalize();
 }
 
-function insertMarkers(element, counts) {
-  if (!counts.size) return;
-
-  const document = element.ownerDocument;
-  const spans = textNodeSpans(element);
+function insertMarkers(document, spans, counts) {
   for (const [offset, count] of [...counts].sort(
     ([left], [right]) => right - left,
   )) {
@@ -420,12 +419,12 @@ function lineBoundaryTokenIndexes(assignments) {
   return indexes;
 }
 
-function sameLineBreaks(element, tokens, before) {
+function sameLineBreaks(element, tokens, before, boxless) {
   const lines = detectLineRects(element);
   if (before.lines.length !== lines.length) return false;
   if (lines.length <= 1) return true;
 
-  const spans = textNodeSpans(element);
+  const spans = textNodeSpans(element, boxless.size ? (node) => boxless.has(node) : undefined);
   return withRange(element.ownerDocument, (range) => {
     for (const index of lineBoundaryTokenIndexes(before.assignments)) {
       const { assignment } = tokenLineAssignment(
@@ -481,11 +480,18 @@ export function justifyArabic(element, options) {
   const controller = {
     refresh() {
       if (destroyed) return;
-      const text = element.textContent;
       removeMarkers(element);
       element.style.textAlign = "start";
 
       try {
+        // display:none text neither participates in shaping nor has a line box.
+        const boxless = new Set();
+        const spans = textNodeSpans(element, element.childElementCount ? (node) => {
+          if (getComputedStyle(node).display !== "none") return false;
+          boxless.add(node);
+          return true;
+        } : undefined);
+        const text = boxless.size ? spans.map(({ node }) => node.data).join("") : element.textContent;
         if (!text.trim()) return;
 
         const { justifyLastLine, style } = record.options;
@@ -498,7 +504,7 @@ export function justifyArabic(element, options) {
         const styles = getComputedStyle(element);
         const widthLimit = contentWidth(element, styles);
         const edges = contentEdges(element, styles);
-        const natural = detectLines(element, analysis.tokens);
+        const natural = detectLines(element, spans, analysis.tokens);
 
         if (
           natural.lines.length < (justifyLastLine ? 1 : 2) ||
@@ -530,10 +536,10 @@ export function justifyArabic(element, options) {
 
         if (!counts.size) return;
 
-        insertMarkers(element, counts);
+        insertMarkers(element.ownerDocument, spans, counts);
         element.style.textAlign = "justify";
         if (
-          !sameLineBreaks(element, analysis.tokens, natural) ||
+          !sameLineBreaks(element, analysis.tokens, natural, boxless) ||
           element.scrollWidth > element.clientWidth + 1
         ) {
           removeMarkers(element);
