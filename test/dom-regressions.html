@@ -5,11 +5,17 @@
 <style>
   @font-face {
     font-family: "TestDelayedFont";
-    src: url("./nonexistent-delayed-font.woff2");
+    src: url("./fonts/noto-naskh-arabic.woff2?delayed") format("woff2");
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "TestFallbackFont";
+    src: url("./fonts/noto-naskh-arabic.woff2") format("woff2");
+    size-adjust: 80%;
   }
   .webfont-poem {
     width: 700px;
-    font: 24px "TestDelayedFont", var(--test-font);
+    font: 24px "TestDelayedFont", "TestFallbackFont";
   }
   .loaded-poem {
     width: 700px;
@@ -90,7 +96,7 @@
       requestAnimationFrame(() => requestAnimationFrame(resolve)),
     );
 
-  // 1. Delayed @font-face that begins loading during initial layoutArabicPoem() refresh.
+  // 1. A face first requested during mount must refit the poem after it loads.
   {
     const poem = document.createElement("div");
     poem.className = "webfont-poem";
@@ -98,22 +104,44 @@
     poem.setAttribute("dir", "rtl");
     poem.innerHTML =
       "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم بسم بسم</span></div>";
-    stage.replaceChildren(poem);
+    const fallback = poem.cloneNode(true);
+    fallback.style.font = '24px "TestFallbackFont"';
+    await document.fonts.load(fallback.style.font, poem.textContent);
+    const loaded = poem.cloneNode(true);
+    loaded.className = "loaded-poem";
+    stage.replaceChildren(fallback, loaded);
+    const opts = { observe: false };
+    const fallbackCtrl = layoutArabicPoem(fallback, opts);
+    const loadedCtrl = layoutArabicPoem(loaded, opts);
+    // Pick a width that actually crosses the pairing threshold in this browser.
+    const width = (fallbackCtrl.metrics.requiredWidth + loadedCtrl.metrics.requiredWidth) / 2;
+    for (const el of [poem, fallback, loaded]) el.style.width = `${width}px`;
+    fallbackCtrl.refresh();
+    loadedCtrl.refresh();
+    check("webfont-control-fixture", fallbackCtrl.layout !== loadedCtrl.layout,
+      `fallback=${fallbackCtrl.metrics.requiredWidth} loaded=${loadedCtrl.metrics.requiredWidth} width=${width}`);
 
-    let events = 0;
-    poem.addEventListener("ar-poem-layout", () => events++);
-    const statusBefore = document.fonts.status;
-    const ctrl = layoutArabicPoem(poem, { observe: false });
-    const statusAfterMount = document.fonts.status;
-    check("webfont-refresh-fixture", statusBefore === "loaded" && statusAfterMount === "loading",
-      `before=${statusBefore} after=${statusAfterMount}`);
+    const snapshot = (el, ctrl) => JSON.stringify([
+      ctrl.layout, ctrl.metrics.naturalColumnWidth, ctrl.metrics.columnWidth, markerLengths(el),
+    ]);
+    const initial = snapshot(fallback, fallbackCtrl);
+    const expected = snapshot(loaded, loadedCtrl);
+    fallbackCtrl.destroy();
+    loadedCtrl.destroy();
+
+    stage.replaceChildren(poem);
+    const face = [...document.fonts].find((font) => font.family === "TestDelayedFont");
+    const statusBefore = face.status;
+    const ctrl = layoutArabicPoem(poem, opts);
+    const statusAfterMount = face.status;
+    const before = snapshot(poem, ctrl);
+    check("webfont-refresh-fixture", statusBefore === "unloaded" && statusAfterMount === "loading" &&
+      before === initial, `status=${statusBefore}->${statusAfterMount}; initial=${before} fallback=${initial}`);
     await document.fonts.ready;
     await nextFrames();
-    check(
-      "webfont-refresh",
-      events === 2,
-      `events=${events}`,
-    );
+    const after = snapshot(poem, ctrl);
+    check("webfont-refresh", face.status === "loaded" && after === expected,
+      `status=${face.status}; initial=${before} actual=${after} loaded=${expected}`);
     ctrl.destroy();
   }
 
@@ -529,7 +557,7 @@
     const p = document.createElement("p");
     p.dir = "rtl";
     p.lang = "ar-x-zoom";
-    p.style.cssText = 'width: 37px; font: 24px var(--test-font); margin: 0;';
+    p.style.cssText = 'width: 56px; font: 24px var(--test-font); margin: 0;';
     p.textContent = "الله";
     stage.replaceChildren(p);
 
@@ -537,7 +565,6 @@
     const coldCount = (key) => {
       const control = p.cloneNode(true);
       control.lang = key;
-      control.style.width = "56px";
       stage.append(control);
       const ctrl = justifyArabic(control, { justifyLastLine: true });
       const count = tatweelCount(control);
@@ -546,22 +573,35 @@
       return count;
     };
 
+    // At the same CSS line width, the measured cost of an insertion changes with zoom.
+    const advance = () => {
+      const sample = p.cloneNode();
+      sample.style.width = "max-content";
+      sample.textContent = "الله";
+      stage.append(sample);
+      const base = sample.getBoundingClientRect().width;
+      sample.textContent = "اللـه";
+      const delta = sample.getBoundingClientRect().width - base;
+      sample.remove();
+      return delta;
+    };
+
     let ctrl;
     try {
-      document.body.style.zoom = ".8";
-      const expectedZoomed = coldCount("ar-x-zoom-fresh");
       document.body.style.zoom = "1";
+      const unzoomedAdvance = advance();
       const expectedUnzoomed = coldCount("ar-x-unzoom-fresh");
       ctrl = justifyArabic(p, { justifyLastLine: true });
-      const narrow = tatweelCount(p);
-      check("zoom-cache-key-fixture", narrow > 0 && expectedZoomed > narrow && expectedUnzoomed > narrow,
-        `narrow=${narrow} cold at wide width=${expectedZoomed},${expectedUnzoomed}`);
+      const warm = tatweelCount(p);
 
-      p.style.width = "56px";
       document.body.style.zoom = ".8";
-      check("zoom-applied-fixture", p.getBoundingClientRect().width < p.clientWidth, "CSS zoom did not apply");
+      const zoomedAdvance = advance();
       ctrl.refresh();
       const zoomed = tatweelCount(p);
+      const expectedZoomed = coldCount("ar-x-zoom-fresh");
+      check("zoom-cache-key-fixture", warm > 0 && warm === expectedUnzoomed &&
+        expectedZoomed > 0 && zoomedAdvance > 0 && zoomedAdvance < unzoomedAdvance,
+        `warm=${warm} cold=${expectedUnzoomed},${expectedZoomed}; advances=${unzoomedAdvance},${zoomedAdvance}`);
       document.body.style.zoom = "1";
       ctrl.refresh();
       const unzoomed = tatweelCount(p);
