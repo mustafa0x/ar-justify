@@ -125,6 +125,10 @@ For long readers, initialize only the rendered pages and call `refresh()` only a
 
 Visible elongations are rendered by empty, `aria-hidden` marker elements. They are not inserted into `textContent`, copied text, or the canonical source string.
 
+Known limitations:
+- Text hidden by `visibility:hidden` or `content-visibility:hidden` can still consume kashida budget. Range rectangles can include unpainted text, and excluding whole subtrees can discard visible descendants or layout space.
+- Overflow-clipped text can still receive markers, even inside a zero-size container. Range rectangles are unclipped, and positioned descendants can escape the clip.
+
 ## Credits
 
 The kashida analyzer and pattern sets are ported from Khaled Hosny's [Raqim Kashida](https://github.com/aliftype/raqim-kashida). See [LICENSE](LICENSE) for attribution and license details.

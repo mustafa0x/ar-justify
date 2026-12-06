@@ -180,5 +180,5 @@ Original questions:
 ## Outcome
 
 - Fixed hidden whole tokens consuming the single-line kashida budget (`84a1f5e`) and made the browser gate portable with `node scripts/browser.mjs`.
-- Fixed partially hidden tokens and excluded `visibility:hidden` and `content-visibility:hidden` joins without dropping laid-out space. [Overflow clipping remains a limitation](../README.md#scope). The browser fixtures now verify refitting with a real delayed font and compare warm and cold caches across zoom levels.
+- Fixed partially hidden tokens under `display:none`. Exclusion for `visibility:hidden` and `content-visibility:hidden` was reverted after review; both and overflow clipping remain [known limitations](../README.md#scope). The browser fixtures now verify refitting with a real delayed font and compare warm and cold caches across zoom levels.
 - Recommended order: measure native adoption in one app, activate web paragraphs by viewport, test `display: contents` markers across engines, then compare the appearance of `maxPointsPerLine` in production fonts.
