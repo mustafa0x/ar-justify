@@ -1,8 +1,9 @@
 <!doctype html>
 <meta charset="utf-8">
 <link rel="stylesheet" href="../src/style.css">
+<link rel="stylesheet" href="./fonts/test-font.css">
 <style>
-  p { width: 230px; font: 24px Arial; }
+  p { width: 230px; font: 24px var(--test-font); }
   .overflow [data-ar-justify-kashida]::before {
     display: inline-block;
     width: 460px;
@@ -12,6 +13,12 @@
 <output>NOT RUN</output>
 <script type="module">
   import { justifyArabic } from '../src/index.js'
+
+  const faces = await document.fonts.load('24px "Ar Justify Test"', 'بسم الله الرحمن الرحيم مستمر ـ').catch(() => [])
+  if (!faces.some((face) => face.status === 'loaded')) {
+    document.querySelector('output').textContent = 'FAIL (Ar Justify Test font did not load)'
+    throw new Error('Ar Justify Test font did not load')
+  }
 
   const sample = document.querySelector('#sample')
   const marker = '[data-ar-justify-kashida]'
@@ -28,10 +35,20 @@
     return [...rows.values()].join(',')
   }
 
+  const output = document.querySelector('output')
   const expected = breaks()
+  const control = justifyArabic(sample)
+  const can_insert = Boolean(sample.querySelector(marker))
+  sample.classList.add('overflow')
+  const overflows = sample.scrollWidth > sample.clientWidth + 1
+  control.destroy()
+  if (!can_insert || !overflows) {
+    output.textContent = `FAIL (rollback fixture: markers=${can_insert} overflow=${overflows})`
+    throw new Error(output.textContent)
+  }
+
   const observer = new MutationObserver(() => {})
   observer.observe(sample, { childList: true })
-  sample.classList.add('overflow')
   justifyArabic(sample)
   const inserted = observer.takeRecords().some(record =>
     [...record.addedNodes].some(node => node.matches?.(marker)))
@@ -39,6 +56,5 @@
   const passed = inserted && !sample.querySelector(marker) &&
     sample.textContent === source && breaks() === expected &&
     getComputedStyle(sample).textAlign === 'justify'
-  document.querySelector('output').textContent = passed ? 'PASS' :
-    `FAIL (attempted markers: ${inserted})`
+  output.textContent = passed ? 'PASS' : `FAIL (attempted markers: ${inserted})`
 </script>

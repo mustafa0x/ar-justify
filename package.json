@@ -40,5 +40,8 @@
   },
   "scripts": {
     "test": "node --test"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
   }
 }

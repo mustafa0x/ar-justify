@@ -135,3 +135,9 @@ The kashida analyzer and pattern sets are ported from Khaled Hosny's [Raqim Kash
 npm test
 npm pack
 ```
+
+For the browser regression gate, install the dev dependencies and Playwright's Chromium once (`npm ci && npx playwright install chromium`; use `install --with-deps chromium` on Linux if system libraries are missing). Run both pages with:
+
+```sh
+node scripts/browser.mjs
+```

@@ -1,6 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <link rel="stylesheet" href="../src/style.css">
+<link rel="stylesheet" href="./fonts/test-font.css">
 <style>
   @font-face {
     font-family: "TestDelayedFont";
@@ -8,15 +9,15 @@
   }
   .webfont-poem {
     width: 700px;
-    font: 24px "TestDelayedFont", "Geeza Pro", Arial, serif;
+    font: 24px "TestDelayedFont", var(--test-font);
   }
   .loaded-poem {
     width: 700px;
-    font: 24px "Geeza Pro", Arial, serif;
+    font: 24px var(--test-font);
   }
   .interactive-poem {
     width: 700px;
-    font: 24px "Geeza Pro", Arial, serif;
+    font: 24px var(--test-font);
   }
   .interactive-poem [data-sadr] [data-ar-justify-kashida]::before,
   .interactive-poem [data-sadr]:has([data-ar-justify-kashida]) ~ [data-ajz] [data-ar-justify-kashida]::before {
@@ -25,7 +26,7 @@
   }
   .reverse-interactive-poem {
     width: 700px;
-    font: 24px "Geeza Pro", Arial, serif;
+    font: 24px var(--test-font);
   }
   .reverse-interactive-poem [data-ajz] [data-ar-justify-kashida]::before,
   .reverse-interactive-poem [data-bayt]:has([data-ajz] [data-ar-justify-kashida]) [data-sadr] [data-ar-justify-kashida]::before {
@@ -34,7 +35,7 @@
   }
   .sibling-font-poem {
     width: 700px;
-    font: 24px "Geeza Pro", Arial, serif;
+    font: 24px var(--test-font);
   }
   .sibling-font-poem [data-ajz] {
     font-size: 60px;
@@ -48,11 +49,42 @@
 <script type="module">
   import { justifyArabic, layoutArabicPoem } from "../src/index.js";
 
+  const faces = await document.fonts.load('24px "Ar Justify Test"', 'بسم الله الرحمن الرحيم مستمر ـ').catch(() => []);
+  if (!faces.some((face) => face.status === "loaded")) {
+    document.querySelector("output").textContent = "FAIL (Ar Justify Test font did not load)";
+    throw new Error("Ar Justify Test font did not load");
+  }
+
+  await document.fonts.ready;
+
   const stage = document.querySelector("#stage");
   const failures = [];
   const check = (name, ok, detail = "") => {
     if (!ok) failures.push(detail ? `${name}: ${detail}` : name);
   };
+  const markerAttr = "data-ar-justify-kashida";
+  const markers = (el) => [...el.querySelectorAll(`[${markerAttr}]`)];
+  const markerLengths = (el) => markers(el).map((m) => m.getAttribute(markerAttr).length);
+  const overflows = (el) => el.scrollWidth > el.clientWidth + 1;
+  const lineTops = (el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return [...range.getClientRects()].filter((r) => r.width && r.height).map((r) => r.top);
+  };
+
+  // Establish that the unmodified layout has markers before enabling marker-dependent CSS.
+  const checkPoemFixture = (poem, sadr, ajz, triggered) => {
+    const name = poem.className;
+    poem.className = "loaded-poem";
+    const control = layoutArabicPoem(poem, { observe: false });
+    const counts = [markers(sadr).length, markers(ajz).length];
+    check(`${name}-marker-fixture`, control.layout === "paired" && counts.every(Boolean) &&
+      !overflows(sadr) && !overflows(ajz), `expected marked, fitting halves; layout=${control.layout} counts=${counts}`);
+    poem.className = name;
+    check(`${name}-css-fixture`, triggered(), "CSS did not affect the marked control");
+    control.destroy();
+  };
+
   const nextFrames = () =>
     new Promise((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(resolve)),
@@ -73,12 +105,14 @@
     const statusBefore = document.fonts.status;
     const ctrl = layoutArabicPoem(poem, { observe: false });
     const statusAfterMount = document.fonts.status;
+    check("webfont-refresh-fixture", statusBefore === "loaded" && statusAfterMount === "loading",
+      `before=${statusBefore} after=${statusAfterMount}`);
     await document.fonts.ready;
     await nextFrames();
     check(
       "webfont-refresh",
-      statusBefore === "loaded" && statusAfterMount === "loading" && events === 2,
-      `before=${statusBefore} after=${statusAfterMount} events=${events}`,
+      events === 2,
+      `events=${events}`,
     );
     ctrl.destroy();
   }
@@ -87,14 +121,17 @@
   {
     const p = document.createElement("p");
     p.dir = "rtl";
-    p.style.cssText = 'width: 197px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+    p.style.cssText = 'width: 225px; font: 24px var(--test-font); margin: 0;';
     p.innerHTML =
       'بسم <span style="display:none">مستمر</span> الله الرحمن الرحيم بسم الله الرحمن الرحيم بسم الله الرحمن الرحيم';
     stage.replaceChildren(p);
     const hidden = p.querySelector("span");
+    const tops = lineTops(p);
+    check("hidden-token-multiline-fixture", Math.max(...tops) - Math.min(...tops) > 1 &&
+      hidden.getClientRects().length === 0, "expected multiple lines and an unrendered token");
     const ctrl = justifyArabic(p);
-    const hiddenMarkers = hidden.querySelectorAll("[data-ar-justify-kashida]").length;
-    const totalMarkers = p.querySelectorAll("[data-ar-justify-kashida]").length;
+    const hiddenMarkers = markers(hidden).length;
+    const totalMarkers = markers(p).length;
     check(
       "hidden-token-unassigned",
       hiddenMarkers === 0 && totalMarkers > 0,
@@ -107,22 +144,20 @@
   {
     const p = document.createElement("p");
     p.dir = "rtl";
-    p.style.cssText = 'width: 160px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+    p.style.cssText = 'width: 160px; font: 24px var(--test-font); margin: 0;';
     const control = p.cloneNode();
     p.innerHTML = 'بسم <span style="display:none">مستمر</span> الله';
     const hidden = p.querySelector("span");
     control.textContent = "بسم  الله";
     stage.replaceChildren(p, control);
 
-    const range = document.createRange();
     const isSingleLine = (el) => {
-      range.selectNodeContents(el);
-      const rects = [...range.getClientRects()].filter((r) => r.width && r.height);
-      return rects.length > 0 && rects.every((r) => Math.abs(r.top - rects[0].top) < 1);
+      const tops = lineTops(el);
+      return tops.length > 0 && tops.every((top) => Math.abs(top - tops[0]) < 1);
     };
-    check("hidden-token-single-line-fixture", isSingleLine(p) && isSingleLine(control));
+    check("hidden-token-single-line-fixture", isSingleLine(p) && isSingleLine(control) &&
+      hidden.getClientRects().length === 0, "expected one line and an unrendered token");
 
-    const markerAttr = "data-ar-justify-kashida";
     const visibleInsertions = (el) => {
       let offset = 0;
       const insertions = [];
@@ -136,14 +171,15 @@
       }
       return insertions.join(",");
     };
-    const ctrl = justifyArabic(p, { justifyLastLine: true });
     const controlCtrl = justifyArabic(control, { justifyLastLine: true });
-    const hiddenMarkers = hidden.querySelectorAll(`[${markerAttr}]`).length;
-    const actual = visibleInsertions(p);
     const expected = visibleInsertions(control);
+    check("hidden-token-control-fixture", expected !== "", "control did not get markers");
+    const ctrl = justifyArabic(p, { justifyLastLine: true });
+    const hiddenMarkers = markers(hidden).length;
+    const actual = visibleInsertions(p);
     check(
       "hidden-token-single-line-allocation",
-      hiddenMarkers === 0 && expected !== "" && actual === expected,
+      hiddenMarkers === 0 && actual === expected,
       `hiddenMarkers=${hiddenMarkers} visible=${actual} expected=${expected}`,
     );
     ctrl.destroy();
@@ -155,13 +191,16 @@
     const poem = document.createElement("div");
     poem.setAttribute("data-ar-poem", "");
     poem.setAttribute("dir", "rtl");
-    poem.style.cssText = 'width: 700px; font: 24px "Geeza Pro", Arial, serif;';
+    poem.style.cssText = 'width: 700px; font: 24px var(--test-font);';
     poem.innerHTML =
       '<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz style="font-size: 32px">بسم بسم بسم</span></div>';
     stage.replaceChildren(poem);
+    const sadr = poem.querySelector("[data-sadr]");
     const ajz = poem.querySelector("[data-ajz]");
+    check("mixed-font-poetry-fixture", getComputedStyle(sadr).fontSize === "24px" &&
+      getComputedStyle(ajz).fontSize === "32px", "expected 24px sadr and 32px ajz");
     const ctrl = layoutArabicPoem(poem, { observe: false });
-    const ajzMarkers = ajz.querySelectorAll("[data-ar-justify-kashida]").length;
+    const ajzMarkers = markers(ajz).length;
     check(
       "mixed-font-poetry",
       ctrl.layout === "paired" && ajzMarkers === 3,
@@ -174,7 +213,7 @@
   {
     const p = document.createElement("p");
     p.dir = "rtl";
-    p.style.cssText = 'width: 140px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+    p.style.cssText = 'width: 140px; font: 24px var(--test-font); margin: 0;';
     p.textContent = "بسم الله";
     stage.replaceChildren(p);
     const textNode = p.firstChild;
@@ -182,6 +221,7 @@
     range.setStart(textNode, 1);
     range.setEnd(textNode, 6);
     const ctrl = justifyArabic(p, { justifyLastLine: true });
+    check("live-range-fixture", markers(p).length > 0, "no markers inserted");
     const connectedDuring = textNode.isConnected;
     const textDuring = range.toString();
     ctrl.destroy();
@@ -210,9 +250,10 @@
     stage.replaceChildren(poem);
     const sadr = poem.querySelector("[data-sadr]");
     const ajz = poem.querySelector("[data-ajz]");
+    checkPoemFixture(poem, sadr, ajz, () => overflows(sadr) && overflows(ajz));
     const ctrl = layoutArabicPoem(poem, { observe: false });
-    const sadrMarkers = sadr.querySelectorAll("[data-ar-justify-kashida]").length;
-    const ajzMarkers = ajz.querySelectorAll("[data-ar-justify-kashida]").length;
+    const sadrMarkers = markers(sadr).length;
+    const ajzMarkers = markers(ajz).length;
     check(
       "poem-interactive-rollback",
       ctrl.layout === "paired" && sadrMarkers === 0 && ajzMarkers > 0,
@@ -235,12 +276,15 @@
     const preCtrl = justifyArabic(sadr, { justifyLastLine: true });
     const poemCtrl = layoutArabicPoem(poem, { observe: false });
     const duringCtrl = justifyArabic(ajz, { justifyLastLine: true });
+    check("poem-controller-ownership-fixture", poemCtrl.layout === "paired" &&
+      sadr.style.textAlign === "justify" && ajz.style.textAlign === "justify",
+      "expected both half controllers to be active");
     poemCtrl.destroy();
     sadr.style.display = "block";
     ajz.style.display = "block";
     preCtrl.refresh();
     duringCtrl.refresh();
-    const leftover = poem.querySelectorAll("[data-ar-justify-kashida]").length;
+    const leftover = markers(poem).length;
     const stillActive =
       sadr.style.textAlign === "justify" || ajz.style.textAlign === "justify";
     check(
@@ -261,9 +305,10 @@
     stage.replaceChildren(poem);
     const sadr = poem.querySelector("[data-sadr]");
     const ajz = poem.querySelector("[data-ajz]");
+    checkPoemFixture(poem, sadr, ajz, () => overflows(sadr) && overflows(ajz));
     const ctrl = layoutArabicPoem(poem, { observe: false });
-    const sadrMarkers = sadr.querySelectorAll("[data-ar-justify-kashida]").length;
-    const ajzMarkers = ajz.querySelectorAll("[data-ar-justify-kashida]").length;
+    const sadrMarkers = markers(sadr).length;
+    const ajzMarkers = markers(ajz).length;
     check(
       "poem-reverse-sibling-overflow",
       ctrl.layout === "paired" && sadrMarkers > 0 && ajzMarkers === 0,
@@ -283,13 +328,16 @@
     stage.replaceChildren(poem);
     const sadr = poem.querySelector("[data-sadr]");
     const ajz = poem.querySelector("[data-ajz]");
+    const ajzSize = () => getComputedStyle(ajz).fontSize;
+    checkPoemFixture(poem, sadr, ajz, () => ajzSize() === "24px");
+    check("poem-sibling-font-change-fixture", ajzSize() === "60px", `ajzSize=${ajzSize()}`);
     const ctrl = layoutArabicPoem(poem, { observe: false });
-    const sadrMarkers = sadr.querySelectorAll("[data-ar-justify-kashida]").length;
-    const ajzMarkers = ajz.querySelectorAll("[data-ar-justify-kashida]").length;
+    const sadrMarkers = markers(sadr).length;
+    const ajzMarkers = markers(ajz).length;
     check(
       "poem-sibling-font-change",
-      ctrl.layout === "paired" && sadrMarkers > 0 && ajzMarkers > 0,
-      `layout=${ctrl.layout} sadrMarkers=${sadrMarkers} ajzMarkers=${ajzMarkers}`,
+      ctrl.layout === "paired" && sadrMarkers > 0 && ajzMarkers > 0 && ajzSize() === "24px",
+      `layout=${ctrl.layout} sadrMarkers=${sadrMarkers} ajzMarkers=${ajzMarkers} ajzSize=${ajzSize()}`,
     );
     ctrl.destroy();
   }
@@ -307,6 +355,8 @@
     const ajz = poem.querySelector("[data-ajz]");
     const ctrl = layoutArabicPoem(poem, { observe: false });
     const sadrCtrl = justifyArabic(sadr, { justifyLastLine: true });
+    check("poem-style-callback-fixture", ctrl.layout === "paired" && markers(ajz).length > 0,
+      "expected a marked ajz before replacement");
     let mutated = false;
     const styleDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "style");
     Object.defineProperty(sadr, "style", {
@@ -331,7 +381,9 @@
       threw = error;
     }
     delete sadr.style;
-    const ajzMarkers = ajz.querySelectorAll("[data-ar-justify-kashida]").length;
+    check("poem-style-callback-triggered", mutated && ajz.firstChild?.tagName === "IMG",
+      "refresh did not replace ajz text");
+    const ajzMarkers = markers(ajz).length;
     ctrl.destroy();
     sadr.style.display = "block";
     sadrCtrl.refresh();
@@ -353,6 +405,8 @@
     poem.innerHTML =
       "<div data-bayt><span data-sadr>بسم الله الرحمن الرحيم</span><span data-ajz>بسم بسم بسم</span></div>";
     const ctrl = layoutArabicPoem(poem, { observe: false });
+    check("poem-detached-mount-fixture", !poem.isConnected && ctrl.metrics.markers === 0,
+      "expected an unmarked detached mount");
     stage.replaceChildren(poem);
     await nextFrames();
     check(
@@ -378,6 +432,8 @@
     parent.append(poem);
     stage.replaceChildren(parent);
     const ctrl = layoutArabicPoem(poem);
+    check("poem-hidden-mount-fixture", poem.isConnected && poem.getClientRects().length === 0 &&
+      ctrl.metrics.markers === 0, "expected an unmarked hidden mount");
     poem.hidden = false;
     await nextFrames();
     check(
@@ -390,44 +446,50 @@
 
   // 11. Lazy measurement cache must not mix widths across different CSS zoom levels.
   {
-    const tatweelCount = (el) =>
-      [...el.querySelectorAll("[data-ar-justify-kashida]")].reduce(
-        (sum, m) => sum + m.getAttribute("data-ar-justify-kashida").length,
-        0,
-      );
+    const tatweelCount = (el) => markerLengths(el).reduce((sum, length) => sum + length, 0);
     const p = document.createElement("p");
     p.dir = "rtl";
     p.lang = "ar-x-zoom";
-    p.style.cssText = 'width: 33px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+    p.style.cssText = 'width: 37px; font: 24px var(--test-font); margin: 0;';
     p.textContent = "الله";
     stage.replaceChildren(p);
+
+    // Private-use language tags isolate the cache keys without changing Arabic shaping.
+    const coldCount = (key) => {
+      const control = p.cloneNode(true);
+      control.lang = key;
+      control.style.width = "56px";
+      stage.append(control);
+      const ctrl = justifyArabic(control, { justifyLastLine: true });
+      const count = tatweelCount(control);
+      ctrl.destroy();
+      control.remove();
+      return count;
+    };
+
     let ctrl;
     try {
-      ctrl = justifyArabic(p, { justifyLastLine: true });
-      const c1 = tatweelCount(p);
-      p.style.width = "60px";
       document.body.style.zoom = ".8";
-      ctrl.refresh();
-      const c2 = tatweelCount(p);
-      // Compare against a cold cache at zoom .8 so zoom-level widths stay self-consistent.
-      const freshZoomed = document.createElement("p");
-      freshZoomed.dir = "rtl";
-      freshZoomed.lang = "ar-x-zoom-fresh";
-      freshZoomed.style.cssText = 'width: 60px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
-      freshZoomed.textContent = "الله";
-      stage.append(freshZoomed);
-      const freshZoomCtrl = justifyArabic(freshZoomed, { justifyLastLine: true });
-      const expectedZoomed = tatweelCount(freshZoomed);
-      freshZoomCtrl.destroy();
-      freshZoomed.remove();
+      const expectedZoomed = coldCount("ar-x-zoom-fresh");
+      document.body.style.zoom = "1";
+      const expectedUnzoomed = coldCount("ar-x-unzoom-fresh");
+      ctrl = justifyArabic(p, { justifyLastLine: true });
+      const narrow = tatweelCount(p);
+      check("zoom-cache-key-fixture", narrow > 0 && expectedZoomed > narrow && expectedUnzoomed > narrow,
+        `narrow=${narrow} cold at wide width=${expectedZoomed},${expectedUnzoomed}`);
 
+      p.style.width = "56px";
+      document.body.style.zoom = ".8";
+      check("zoom-applied-fixture", p.getBoundingClientRect().width < p.clientWidth, "CSS zoom did not apply");
+      ctrl.refresh();
+      const zoomed = tatweelCount(p);
       document.body.style.zoom = "1";
       ctrl.refresh();
-      const c3 = tatweelCount(p);
+      const unzoomed = tatweelCount(p);
       check(
         "zoom-cache-key",
-        c1 === 1 && c2 === expectedZoomed && c2 >= 5 && c3 === 6,
-        `counts=${c1},${c2},${c3} expectedZoomed=${expectedZoomed}`,
+        zoomed === expectedZoomed && unzoomed === expectedUnzoomed,
+        `zoomed=${zoomed} expected=${expectedZoomed}; unzoomed=${unzoomed} expected=${expectedUnzoomed}`,
       );
     } finally {
       document.body.style.zoom = "";
@@ -439,23 +501,35 @@
   {
     const styleEl = document.createElement("style");
     styleEl.textContent = "span { width: 2em; }";
-    document.head.append(styleEl);
     const p = document.createElement("p");
     p.dir = "rtl";
-    p.lang = "ar-x-span-width";
-    p.style.cssText = 'width: 140px; font: 24px "Geeza Pro", Arial, serif; margin: 0;';
+    p.lang = "ar-x-span-control";
+    p.style.cssText = 'width: 140px; font: 24px var(--test-font); margin: 0;';
     p.textContent = "بسم الله";
     stage.replaceChildren(p);
+
+    const control = justifyArabic(p, { justifyLastLine: true });
+    const expected = markerLengths(p);
+    check("author-span-width-fixture", expected.length === 2 && !overflows(p),
+      `expected two marked sites without overflow, got lengths=${expected}`);
+    control.destroy();
+
+    // Force a cold cache with the rule enabled, not widths measured before it applied.
+    p.lang = "ar-x-span-width";
+    document.head.append(styleEl);
+    const span = document.createElement("span");
+    span.style.cssText = "display: block; font-size: 24px;";
+    stage.append(span);
+    check("author-span-width-css-fixture", span.offsetWidth === 48, `span width=${span.offsetWidth}`);
+    span.remove();
     let ctrl;
     try {
       ctrl = justifyArabic(p, { justifyLastLine: true });
-      const lengths = [...p.querySelectorAll("[data-ar-justify-kashida]")].map(
-        (m) => m.getAttribute("data-ar-justify-kashida").length,
-      );
+      const lengths = markerLengths(p);
       check(
         "author-span-width",
-        lengths.length === 2 && lengths[0] === 6 && lengths[1] === 6,
-        `lengths=${lengths.join(",")}`,
+        lengths.join(",") === expected.join(",") && !overflows(p),
+        `lengths=${lengths} expected=${expected} overflow=${overflows(p)}`,
       );
     } finally {
       ctrl?.destroy();

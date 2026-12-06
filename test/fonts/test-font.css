@@ -1,0 +1,8 @@
+@font-face {
+  font-family: "Ar Justify Test";
+  src: url("./noto-naskh-arabic.woff2") format("woff2");
+}
+
+:root {
+  --test-font: "Ar Justify Test", serif;
+}
