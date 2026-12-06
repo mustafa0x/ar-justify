@@ -125,8 +125,6 @@ For long readers, initialize only the rendered pages and call `refresh()` only a
 
 Visible elongations are rendered by empty, `aria-hidden` marker elements. They are not inserted into `textContent`, copied text, or the canonical source string.
 
-**Known limitation:** Overflow-clipped text can still receive markers, even inside a zero-size container. Range rectangles are unclipped, and a zero-size ancestor alone does not prove its descendants are clipped (positioned descendants can escape it).
-
 ## Credits
 
 The kashida analyzer and pattern sets are ported from Khaled Hosny's [Raqim Kashida](https://github.com/aliftype/raqim-kashida). See [LICENSE](LICENSE) for attribution and license details.

@@ -265,11 +265,6 @@ function pointAt(spans, offset, startPoint) {
   return [last.node, last.node.data.length];
 }
 
-function hidesContents(styles) {
-  return styles.contentVisibility === "hidden" &&
-    styles.display !== "inline" && styles.display !== "contents";
-}
-
 function groupRects(rects) {
   const lines = [];
 
@@ -323,26 +318,10 @@ function withRange(document, callback) {
 
 // Markers are left out: Firefox can size a marker's box differently from the
 // text around it, which would read as an extra line.
-function detectLineRects(element, hiddenContents) {
+function detectLineRects(element) {
   const rects = withRange(element.ownerDocument, (range) => {
     range.selectNodeContents(element);
-    if (!hiddenContents.size) return range.getClientRects();
-
-    // A Range can report phantom descendant boxes for content-visibility:hidden.
-    // Keep the containing boxes but never ask for their skipped contents.
-    const visible = [];
-    const end = range.endOffset;
-    let skipped;
-    for (const hidden of hiddenContents) {
-      if (skipped?.contains(hidden)) continue;
-      skipped = hidden;
-      range.setEndBefore(hidden);
-      visible.push(...range.getClientRects(), ...hidden.getClientRects());
-      range.setEnd(element, end);
-      range.setStartAfter(hidden);
-    }
-    visible.push(...range.getClientRects());
-    return visible;
+    return range.getClientRects();
   });
   const markers = [...element.querySelectorAll(`[${MARKER}]`)];
   if (!markers.length) return groupRects(rects);
@@ -374,9 +353,9 @@ function tokenLineAssignment(range, spans, lines, token) {
   };
 }
 
-function detectLines(element, spans, tokens, hiddenContents) {
+function detectLines(element, spans, tokens) {
   const document = element.ownerDocument;
-  const lines = detectLineRects(element, hiddenContents);
+  const lines = detectLineRects(element);
 
   if (lines.length === 0) {
     return {
@@ -440,8 +419,8 @@ function lineBoundaryTokenIndexes(assignments) {
   return indexes;
 }
 
-function sameLineBreaks(element, tokens, before, boxless, hiddenContents) {
-  const lines = detectLineRects(element, hiddenContents);
+function sameLineBreaks(element, tokens, before, boxless) {
+  const lines = detectLineRects(element);
   if (before.lines.length !== lines.length) return false;
   if (lines.length <= 1) return true;
 
@@ -507,17 +486,10 @@ export function justifyArabic(element, options) {
       try {
         // display:none text neither participates in shaping nor has a line box.
         const boxless = new Set();
-        const hiddenContents = new Set();
-        const hiddenVisibility = new Set();
         const spans = textNodeSpans(element, element.childElementCount ? (node) => {
-          const styles = getComputedStyle(node);
-          if (styles.display === "none") {
-            boxless.add(node);
-            return true;
-          }
-          if (hidesContents(styles)) hiddenContents.add(node);
-          if (styles.visibility !== "visible") hiddenVisibility.add(node);
-          return false;
+          if (getComputedStyle(node).display !== "none") return false;
+          boxless.add(node);
+          return true;
         } : undefined);
         const text = boxless.size ? spans.map(({ node }) => node.data).join("") : element.textContent;
         if (!text.trim()) return;
@@ -530,12 +502,9 @@ export function justifyArabic(element, options) {
         }
 
         const styles = getComputedStyle(element);
-        if (hidesContents(styles) || element.checkVisibility?.() === false) return;
-        if (styles.visibility !== "visible") hiddenVisibility.add(element);
-
         const widthLimit = contentWidth(element, styles);
         const edges = contentEdges(element, styles);
-        const natural = detectLines(element, spans, analysis.tokens, hiddenContents);
+        const natural = detectLines(element, spans, analysis.tokens);
 
         if (
           natural.lines.length < (justifyLastLine ? 1 : 2) ||
@@ -543,15 +512,6 @@ export function justifyArabic(element, options) {
         ) {
           return;
         }
-
-        const paints = (node) => {
-          const parent = node.parentElement;
-          if (hiddenVisibility.has(parent)) return false;
-          for (let ancestor = parent; hiddenContents.size && ancestor !== element; ancestor = ancestor.parentElement) {
-            if (hiddenContents.has(ancestor)) return false;
-          }
-          return true;
-        };
 
         for (const candidate of analysis.candidates) {
           const lineIndex = natural.tokenLines[candidate.tokenIndex];
@@ -561,10 +521,6 @@ export function justifyArabic(element, options) {
           ) {
             continue;
           }
-
-          if ((hiddenContents.size || hiddenVisibility.size) &&
-            (!paints(pointAt(spans, candidate.offset, false)[0]) ||
-              !paints(pointAt(spans, candidate.offset, true)[0]))) continue;
 
           natural.lines[lineIndex].candidates.push(candidate);
         }
@@ -583,7 +539,7 @@ export function justifyArabic(element, options) {
         insertMarkers(element.ownerDocument, spans, counts);
         element.style.textAlign = "justify";
         if (
-          !sameLineBreaks(element, analysis.tokens, natural, boxless, hiddenContents) ||
+          !sameLineBreaks(element, analysis.tokens, natural, boxless) ||
           element.scrollWidth > element.clientWidth + 1
         ) {
           removeMarkers(element);
